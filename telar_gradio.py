@@ -556,25 +556,25 @@ def create_app(backend: str = "auto") -> gr.Blocks:
                         )
                         with gr.Accordion("⚙️ Hiperparámetros de entrenamiento", open=False):
                             with gr.Row():
-                                tr_size = gr.Dropdown(choices=[32, 48, 64, 96, 128], value=64, label="Tamaño (px)")
-                                tr_strokes = gr.Slider(32, 256, value=128, step=8, label="Pinceladas K")
-                                tr_latent = gr.Slider(8, 128, value=32, step=8, label="Latent dim")
+                                tr_size = gr.Number(value=64, precision=0, label="Tamaño (px)", info="Ej: 32, 48, 64, 96, 128…")
+                                tr_strokes = gr.Number(value=128, precision=0, label="Pinceladas K", info="Ej: 32, 64, 128, 160, 256…")
+                                tr_latent = gr.Number(value=32, precision=0, label="Latent dim", info="Ej: 8, 16, 32, 64, 128…")
                             with gr.Row():
-                                tr_hidden = gr.Slider(64, 1024, value=384, step=64, label="Hidden MLP")
-                                tr_layers = gr.Slider(1, 6, value=3, step=1, label="Capas MLP")
-                                tr_epochs = gr.Slider(10, 600, value=120, step=10, label="Épocas")
+                                tr_hidden = gr.Number(value=384, precision=0, label="Hidden MLP", info="Ej: 64, 128, 256, 384, 512, 1024…")
+                                tr_layers = gr.Number(value=3, precision=0, label="Capas MLP", info="Ej: 1, 2, 3, 4, 5, 6…")
+                                tr_epochs = gr.Number(value=120, precision=0, label="Épocas", info="Ej: 10, 50, 100, 200, 600…")
                             with gr.Row():
-                                tr_batch = gr.Slider(1, 64, value=16, step=1, label="Batch size")
-                                tr_eval = gr.Slider(0, 10, value=2, step=1, label="Test por clase")
-                                tr_nsegs = gr.Slider(8, 24, value=14, step=2, label="Segmentos Bézier")
+                                tr_batch = gr.Number(value=16, precision=0, label="Batch size", info="Ej: 1, 4, 8, 16, 32, 64…")
+                                tr_eval = gr.Number(value=2, precision=0, label="Test por clase", info="Ej: 0, 1, 2, 3, 5, 10…")
+                                tr_nsegs = gr.Number(value=14, precision=0, label="Segmentos Bézier", info="Ej: 8, 10, 14, 16, 20, 24…")
                             with gr.Row():
-                                tr_lr_dec = gr.Number(value=2.8e-3, label="lr decoder")
-                                tr_lr_z = gr.Number(value=0.12, label="lr latentes")
-                                tr_znoise = gr.Number(value=0.05, label="ruido z")
+                                tr_lr_dec = gr.Number(value=2.8e-3, label="lr decoder", info="Ej: 1e-3, 2.8e-3, 5e-3, 1e-2…")
+                                tr_lr_z = gr.Number(value=0.12, label="lr latentes", info="Ej: 0.05, 0.1, 0.12, 0.2…")
+                                tr_znoise = gr.Number(value=0.05, label="ruido z", info="Ej: 0.0, 0.03, 0.05, 0.1…")
                             with gr.Row():
-                                tr_wgrad = gr.Number(value=0.06, label="w_grad")
-                                tr_wms = gr.Number(value=0.25, label="w_ms")
-                                tr_seed = gr.Number(value=7, precision=0, label="Semilla")
+                                tr_wgrad = gr.Number(value=0.06, label="w_grad", info="Ej: 0.0, 0.03, 0.06, 0.1…")
+                                tr_wms = gr.Number(value=0.25, label="w_ms", info="Ej: 0.0, 0.1, 0.25, 0.5…")
+                                tr_seed = gr.Number(value=7, precision=0, label="Semilla", info="Ej: 0, 1, 7, 42…")
                             tr_anchored = gr.Checkbox(
                                 value=True, label="Pinceladas ancladas a celdas (recomendado)",
                             )
@@ -613,10 +613,10 @@ def create_app(backend: str = "auto") -> gr.Blocks:
                         value="local_manifold", label="Muestreo",
                     )
                 with gr.Row():
-                    gen_n = gr.Slider(1, 12, value=4, step=1, label="Nº de imágenes")
-                    gen_size = gr.Dropdown(choices=[64, 128, 192, 256, 384, 512], value=256, label="Resolución")
-                    gen_seed = gr.Slider(0, 9999, value=42, step=1, label="Semilla")
-                    gen_shrink = gr.Slider(0.1, 1.5, value=0.72, step=0.02, label="Escala de muestreo")
+                    gen_n = gr.Number(value=4, precision=0, label="Nº de imágenes", info="Ej: 1, 2, 4, 6, 8, 12…")
+                    gen_size = gr.Number(value=256, precision=0, label="Resolución", info="Ej: 64, 128, 192, 256, 384, 512, 1024…")
+                    gen_seed = gr.Number(value=42, precision=0, label="Semilla", info="Ej: 0, 1, 42, 123…")
+                    gen_shrink = gr.Number(value=0.72, label="Escala de muestreo", info="Ej: 0.5, 0.72, 1.0, 1.2…")
                 gen_btn = gr.Button("✨ Generar imágenes nuevas", variant="primary")
                 gen_msg = gr.Markdown("")
                 gen_gallery = gr.Gallery(label="Imágenes nuevas", columns=4, height="auto", format="png")
@@ -631,9 +631,9 @@ def create_app(backend: str = "auto") -> gr.Blocks:
                     morph_a = gr.Dropdown(choices=classes, value=first_cls, label="Clase A")
                     morph_b = gr.Dropdown(choices=classes, value=last_cls, label="Clase B")
                 with gr.Row():
-                    morph_steps = gr.Slider(3, 16, value=8, step=1, label="Fotogramas")
-                    morph_size = gr.Dropdown(choices=[64, 96, 128, 192, 256], value=96, label="Resolución")
-                    morph_seed = gr.Slider(0, 9999, value=7, step=1, label="Semilla")
+                    morph_steps = gr.Number(value=8, precision=0, label="Fotogramas", info="Ej: 3, 4, 8, 12, 16, 32…")
+                    morph_size = gr.Number(value=96, precision=0, label="Resolución", info="Ej: 64, 96, 128, 192, 256, 512…")
+                    morph_seed = gr.Number(value=7, precision=0, label="Semilla", info="Ej: 0, 1, 7, 42…")
                 morph_btn = gr.Button("🌊 Crear morph", variant="primary")
                 morph_msg = gr.Markdown("")
                 morph_gallery = gr.Gallery(label="Fotogramas del morph", columns=4, height="auto", format="png")
@@ -661,16 +661,16 @@ def create_app(backend: str = "auto") -> gr.Blocks:
                         )
                         with gr.Row():
                             inv_class = gr.Dropdown(choices=classes, value=first_cls, label="Clase (inversión)")
-                            inv_steps = gr.Slider(20, 300, value=100, step=10, label="Pasos de inversión")
+                            inv_steps = gr.Number(value=100, precision=0, label="Pasos de inversión", info="Ej: 20, 50, 100, 150, 200, 300, 500…")
                         with gr.Accordion("Opciones de escultura directa", open=False):
                             with gr.Row():
-                                fit_size = gr.Slider(32, 192, value=64, step=16, label="Resolución de ajuste")
-                                fit_hd = gr.Slider(64, 512, value=256, step=32, label="Exportación HD")
-                                fit_strokes = gr.Slider(16, 240, value=64, step=8, label="Pinceladas")
+                                fit_size = gr.Number(value=64, precision=0, label="Resolución de ajuste", info="Ej: 32, 48, 64, 96, 128, 192…")
+                                fit_hd = gr.Number(value=256, precision=0, label="Exportación HD", info="Ej: 64, 128, 256, 384, 512, 1024…")
+                                fit_strokes = gr.Number(value=64, precision=0, label="Pinceladas", info="Ej: 12, 16, 32, 64, 80, 128, 240…")
                             with gr.Row():
-                                fit_steps = gr.Slider(0, 500, value=200, step=20, label="Pasos Adam")
-                                fit_wgrad = gr.Number(value=0.08, label="w_grad")
-                                fit_wms = gr.Number(value=0.25, label="w_ms")
+                                fit_steps = gr.Number(value=200, precision=0, label="Pasos Adam", info="Ej: 0, 50, 100, 200, 300, 500, 1000…")
+                                fit_wgrad = gr.Number(value=0.08, label="w_grad", info="Ej: 0.0, 0.04, 0.08, 0.1, 0.2…")
+                                fit_wms = gr.Number(value=0.25, label="w_ms", info="Ej: 0.0, 0.1, 0.25, 0.5, 1.0…")
                             with gr.Row():
                                 fit_washes = gr.Checkbox(value=True, label="Washes amplios de fondo")
                                 fit_respawn = gr.Checkbox(value=True, label="Re-siembra birth-death")
