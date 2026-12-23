@@ -292,15 +292,15 @@ def main() -> int:
             str(path),
         )
 
-    opt = torch.optim.Adam(
-        [
-            {"params": decoder.parameters(), "lr": args.lr_dec},
-            {"params": [latents], "lr": args.lr_z},
-        ]
-    )
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(
-        opt, T_max=max(1, args.epochs), eta_min=args.lr_dec * 0.12
-    )
+    opt = torch.optim.Adam(decoder.parameters(), lr=args.lr_dec)
+    # SparseAdam: solo actualiza los latentes del batch (Adam movia tambien el resto)
+    opt_z = torch.optim.SparseAdam([latents], lr=args.lr_z)
+    scheds = [
+        torch.optim.lr_scheduler.CosineAnnealingLR(
+            o, T_max=max(1, args.epochs), eta_min=args.lr_dec * 0.12
+        )
+        for o in (opt, opt_z)
+    ]
     if backend == "opencl":
         renderer = OpenCLStrokeBatchRenderer(args.strokes, args.size, args.size, n_segs=args.n_segs)
         images_t = None
@@ -333,13 +333,14 @@ def main() -> int:
         for start in range(0, N, args.batch_size):
             idx = perm[start : start + args.batch_size]
             idx_t = torch.tensor(idx, dtype=torch.long, device=device)
-            z_b = latents[idx_t]
+            z_b = torch.nn.functional.embedding(idx_t, latents, sparse=True)
             if args.z_noise > 0.0:
                 noise_scale = args.z_noise * max(0.15, 1.0 - 0.7 * (epoch / max(1, args.epochs)))
                 z_b = z_b + torch.randn_like(z_b) * noise_scale
             c_b = torch.tensor(labels[idx], dtype=torch.long, device=device)
 
             opt.zero_grad(set_to_none=True)
+            opt_z.zero_grad(set_to_none=True)
             p_b, col_b = decoder(z_b, c_b, render_size=args.size)
 
             if backend == "opencl":
@@ -376,6 +377,7 @@ def main() -> int:
 
             torch.nn.utils.clip_grad_norm_(decoder.parameters(), 10.0)
             opt.step()
+            opt_z.step()
 
             # Proyeccion real (sin bug de copia por advanced indexing) a la esfera
             with torch.no_grad():
@@ -386,7 +388,8 @@ def main() -> int:
 
             ep_mses.extend(ms.tolist())
 
-        sched.step()
+        for sched in scheds:
+            sched.step()
         mean_mse = float(np.mean(ep_mses))
         ep_psnr = float(psnr(mean_mse))
         ep_secs = time.time() - t_ep

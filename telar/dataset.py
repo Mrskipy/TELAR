@@ -134,7 +134,10 @@ def load_samples(
 
 
 def resize_sample(img: np.ndarray, size: int) -> np.ndarray:
-    im = Image.fromarray(np.asarray(img, dtype=np.uint8))
+    arr = np.asarray(img)
+    if arr.dtype != np.uint8:  # las imagenes propias llegan como float en [0, 1]
+        arr = (np.clip(arr, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
+    im = Image.fromarray(arr)
     im = im.resize((size, size), Image.LANCZOS)
     return np.asarray(im, dtype=np.float32) / 255.0
 

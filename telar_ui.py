@@ -635,13 +635,15 @@ class StudioState:
             z_init *= radius * 0.5
             latents = torch.nn.Parameter(torch.tensor(z_init, device=device))
 
-            opt = torch.optim.Adam([
-                {"params": decoder.parameters(), "lr": lr_dec},
-                {"params": [latents], "lr": lr_z},
-            ])
-            sched = torch.optim.lr_scheduler.CosineAnnealingLR(
-                opt, T_max=max(1, epochs), eta_min=lr_dec * 0.12
-            )
+            opt = torch.optim.Adam(decoder.parameters(), lr=lr_dec)
+            # SparseAdam: solo actualiza los latentes del batch (Adam movia tambien el resto)
+            opt_z = torch.optim.SparseAdam([latents], lr=lr_z)
+            scheds = [
+                torch.optim.lr_scheduler.CosineAnnealingLR(
+                    o, T_max=max(1, epochs), eta_min=lr_dec * 0.12
+                )
+                for o in (opt, opt_z)
+            ]
             band_gain = _band_gain(strokes)
             band_gain_t = None
             if use_opencl:
@@ -676,13 +678,14 @@ class StudioState:
                         break
                     idx = perm[start : start + batch_size]
                     idx_t = torch.tensor(idx, dtype=torch.long, device=device)
-                    z_b = latents[idx_t]
+                    z_b = torch.nn.functional.embedding(idx_t, latents, sparse=True)
                     if z_noise > 0.0:
                         ns = z_noise * max(0.15, 1.0 - 0.7 * (epoch / max(1, epochs)))
                         z_b = z_b + torch.randn_like(z_b) * ns
                     c_b = torch.tensor(labels[idx], dtype=torch.long, device=device)
 
                     opt.zero_grad(set_to_none=True)
+                    opt_z.zero_grad(set_to_none=True)
                     p_b, col_b = decoder(z_b, c_b, render_size=size)
                     if use_opencl:
                         tgt_b = images[idx]
@@ -713,13 +716,15 @@ class StudioState:
                         del img_b, loss, gp, gc
                     torch.nn.utils.clip_grad_norm_(decoder.parameters(), 10.0)
                     opt.step()
+                    opt_z.step()
                     with torch.no_grad():
                         zb_u = latents.data[idx_t]
                         nrm = zb_u.norm(dim=-1, keepdim=True).clamp(min=1e-6)
                         latents.data[idx_t] = zb_u * torch.clamp(max_norm / nrm, max=1.0)
                     ep_mses.extend(ms.tolist())
 
-                sched.step()
+                for sched in scheds:
+                    sched.step()
                 if not ep_mses:
                     break
                 mean_mse = float(np.mean(ep_mses))

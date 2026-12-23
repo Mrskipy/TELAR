@@ -476,10 +476,9 @@ class TelarGLOModel:
             z_mix = w[0] * self.latents[picks[0]] + w[1] * self.latents[picks[1]] + w[2] * self.latents[picks[2]]
             eps = rng.normal(0.0, 0.22, size=self.latents.shape[1]).astype(np.float32)
             z = z_mix + self.class_cov_sqrt[class_id] @ eps
-        norm = float(np.linalg.norm(z)) + 1e-8
-        max_n = math.sqrt(float(self.latents.shape[1]))
-        if norm > max_n:
-            z = (z / norm) * max_n
+        # Misma norma que los latentes de train de la clase (el decoder se entreno ahi)
+        radius = float(np.median(np.linalg.norm(self.latents[idx], axis=1)))
+        z = z / (float(np.linalg.norm(z)) + 1e-8) * radius
         # Indice del vecino mas cercano en train (para verificacion de novedad)
         dists = np.linalg.norm(self.latents[idx] - z[None, :], axis=1)
         nn_idx = int(idx[int(np.argmin(dists))])
