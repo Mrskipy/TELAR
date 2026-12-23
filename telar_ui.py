@@ -40,7 +40,12 @@ import torch
 from PIL import Image
 
 from telar.engine import mse, psnr, to_uint8
-from telar.glo import BezierStrokeDecoder, OpenCLStrokeBatchRenderer, TelarGLOModel
+from telar.glo import (
+    BezierStrokeDecoder,
+    OpenCLStrokeBatchRenderer,
+    TelarGLOModel,
+    resolve_backend,
+)
 from telar.gpu import (
     GpuBrushSculptor,
     gpu_available,
@@ -51,6 +56,7 @@ from telar.gpu import (
 )
 from telar.brush import BrushSculptor, render_strokes
 from telar.refine_brush import HAS_TORCH, refine_strokes
+from telar.torch_render import TorchStrokeBatchRenderer, telar_loss_torch
 
 ROOT = Path(__file__).resolve().parent
 CUSTOM_DATA_DIR = ROOT / "custom_datasets"
@@ -94,14 +100,29 @@ def _pil_to_square_array(im: Image.Image, size: int, fit_mode: str = "crop") -> 
     return np.asarray(im, dtype=np.float32) / 255.0
 
 
+def _band_gain(strokes: int) -> np.ndarray:
+    """Boost suave por bandas (wash / medio / fino) para equilibrar gradientes."""
+    n_wash = max(8, int(round(strokes * 0.16)))
+    n_mid = max(16, int(round(strokes * 0.44)))
+    g = np.ones((1, strokes, 1), dtype=np.float32)
+    g[:, :n_wash, :] = 0.65
+    g[:, n_wash : n_wash + n_mid, :] = 1.65
+    g[:, n_wash + n_mid :, :] = 2.40
+    return g
+
+
 class StudioState:
     """Estado compartido thread-safe de TELAR Studio."""
 
     def __init__(self) -> None:
         self.lock = threading.RLock()
-        self.gpu_lock = threading.Lock()  # Serializa acceso a la cola OpenCL
+        self.gpu_lock = threading.Lock()  # Serializa acceso a la cola GPU
         self.loaded_path: str | None = None
         self.model: TelarGLOModel | None = None
+        self.backend = "cpu"
+        self.backend_label = "CPU (PyTorch)"
+        self.device = torch.device("cpu")
+        self._configure_backend("auto")
 
         # Estado de entrenamiento en segundo plano
         self.train_thread: threading.Thread | None = None
@@ -110,6 +131,7 @@ class StudioState:
             "running": False,
             "done": False,
             "error": None,
+            "backend": self.backend_label,
             "model_name": None,
             "checkpoint": None,
             "epoch": 0,
@@ -127,7 +149,9 @@ class StudioState:
 
         # Cargar automaticamente el mejor checkpoint existente si existe
         models = self.list_models()
-        preferred = [m["path"] for m in models if "out_glo_1k" in m["path"]]
+        preferred: list[str] = []
+        for want in ("telar_glo_5k.pt", "telar_glo_1k.pt", "out_glo_5k", "out_glo_1k"):
+            preferred += [m["path"] for m in models if want in m["path"]]
         target = preferred[0] if preferred else (models[0]["path"] if models else None)
         if target:
             try:
@@ -135,10 +159,56 @@ class StudioState:
             except Exception:
                 pass
 
+    def _configure_backend(self, backend: str = "auto") -> None:
+        """Fija el backend activo: CUDA (PyTorch) > OpenCL > CPU segun disponibilidad."""
+        self.backend = resolve_backend(backend)
+        self.device = torch.device("cuda" if self.backend == "cuda" else "cpu")
+        if self.backend == "cuda":
+            name = torch.cuda.get_device_name(0)
+            self.backend_label = f"CUDA · {name}"
+        elif self.backend == "opencl":
+            g = gpu_info()
+            self.backend_label = f"OpenCL · {g.name if g.available else 'GPU'}"
+        else:
+            self.backend_label = "CPU (PyTorch)"
+
+    def configure_backend(self, backend: str = "auto") -> str:
+        """Cambia el backend en caliente (si no hay entrenamiento en curso)."""
+        with self.lock:
+            if self.train_status["running"]:
+                raise RuntimeError("No se puede cambiar de backend con un entrenamiento en curso.")
+            prev = (self.backend, str(self.device))
+            try:
+                self._configure_backend(backend)
+            except Exception as exc:
+                print(f"[TELAR Studio] backend {backend!r} no disponible ({exc}); se usa 'auto'.")
+                self._configure_backend("auto")
+            self.train_status["backend"] = self.backend_label
+            if (self.backend, str(self.device)) != prev and self.loaded_path:
+                try:
+                    self.load_model(self.loaded_path)
+                except Exception as exc:
+                    print(f"[TELAR Studio] aviso: no se pudo recargar el modelo: {exc}")
+            return self.backend
+
+    def backend_info(self) -> dict[str, Any]:
+        g = gpu_info()
+        return {
+            "kind": self.backend,
+            "label": self.backend_label,
+            "gpu": self.backend in ("cuda", "opencl"),
+            "opencl": bool(g.available),
+            "name": g.name if g.available else ("CUDA" if self.backend == "cuda" else "CPU"),
+        }
+
     def list_models(self) -> list[dict[str, Any]]:
         candidates: list[Path] = []
         for p in ROOT.glob("out_glo*/telar_glo.pt"):
             candidates.append(p)
+        ckpt_dir = ROOT / "checkpoints"
+        if ckpt_dir.exists():
+            for p in ckpt_dir.glob("*.pt"):
+                candidates.append(p)
         if CUSTOM_MODELS_DIR.exists():
             for p in CUSTOM_MODELS_DIR.glob("*/telar_glo.pt"):
                 candidates.append(p)
@@ -147,7 +217,7 @@ class StudioState:
             rel = str(p.relative_to(ROOT)).replace("\\", "/")
             meta: dict[str, Any] = {
                 "path": rel,
-                "label": p.parent.name,
+                "label": p.stem if p.parent == ckpt_dir else p.parent.name,
                 "size_mb": round(p.stat().st_size / (1024 * 1024), 2),
                 "is_custom": CUSTOM_MODELS_DIR in p.parents,
             }
@@ -183,7 +253,7 @@ class StudioState:
             p = (ROOT / p).resolve()
         if not p.exists():
             raise FileNotFoundError(f"No existe el checkpoint: {rel_or_abs}")
-        model = TelarGLOModel.load(p)
+        model = TelarGLOModel.load(p, backend=self.backend, device=self.device)
         rel = str(p.relative_to(ROOT)).replace("\\", "/") if ROOT in p.parents else str(p)
         with self.lock:
             self.model = model
@@ -292,11 +362,11 @@ class StudioState:
         r_t = 0.5 * (n1 + n2)
         u1, u2 = z1 / n1, z2 / n2
         omega = math.acos(float(np.clip(np.dot(u1, u2), -0.999, 0.999)))
-        ce1 = m.decoder.class_emb.weight.detach().numpy()[c1]
-        ce2 = m.decoder.class_emb.weight.detach().numpy()[c2]
+        ce1 = m.decoder.class_emb.weight.detach()[c1]
+        ce2 = m.decoder.class_emb.weight.detach()[c2]
 
         frames = []
-        with self.gpu_lock:
+        with torch.no_grad(), self.gpu_lock:
             for s in range(steps):
                 t = s / float(max(1, steps - 1))
                 if omega < 1e-3:
@@ -306,27 +376,10 @@ class StudioState:
                         math.sin((1.0 - t) * omega) / math.sin(omega) * u1
                         + math.sin(t * omega) / math.sin(omega) * u2
                     ) * r_t
-                with torch.no_grad():
-                    z_ten = torch.tensor(zt.reshape(1, -1), dtype=torch.float32)
-                    if c1 == c2:
-                        p, col = m.decoder(z_ten, torch.tensor([c1], dtype=torch.long), render_size=render_size)
-                    else:
-                        ce = torch.tensor(((1.0 - t) * ce1 + t * ce2).reshape(1, -1), dtype=torch.float32)
-                        h = m.decoder.in_proj(torch.cat([z_ten, ce], dim=-1))
-                        for blk in m.decoder.blocks:
-                            h = h + blk(h)
-                        raw = m.decoder.head(m.decoder.out_norm(h)).view(1, m.decoder.n_strokes, 14)
-                        if m.decoder.anchored:
-                            center = (m.decoder.anchors + torch.tanh(raw[..., 0:2]) * m.decoder.anch_rad).unsqueeze(2)
-                        else:
-                            center = (torch.sigmoid(raw[..., 0:2]) * 1.16 - 0.08).unsqueeze(2)
-                        rel = torch.tanh(raw[..., 2:10]).view(1, m.decoder.n_strokes, 4, 2) * m.decoder.max_span.unsqueeze(2)
-                        pts = ((center + rel) * float(render_size)).reshape(1, m.decoder.n_strokes, 8)
-                        sig = (m.decoder.sig_lo + (m.decoder.sig_hi - m.decoder.sig_lo) * torch.sigmoid(raw[..., 10])) * float(render_size)
-                        p = torch.cat([pts, sig.clamp(min=0.32).unsqueeze(-1)], dim=-1)
-                        col = torch.sigmoid(raw[..., 11:14]) * m.decoder.col_cap
-                strokes = m.decoder.strokes_from_tensors(p[0], col[0])
-                img = np.clip(render_strokes_gpu(strokes, (render_size, render_size), n_segs=24), 0.0, 1.0)
+                z_ten = torch.tensor(zt.reshape(1, -1), dtype=torch.float32, device=m.device)
+                ce = ((1.0 - t) * ce1 + t * ce2).reshape(1, -1)
+                p, col = m.decoder.decode_embedding(z_ten, ce, render_size=render_size)
+                img = m.render_params(p[0], col[0], render_size=render_size, n_segs=24)
                 frames.append(_img_to_data_url(img))
 
         return {"frames": frames, "class_a": m.class_names[c1], "class_b": m.class_names[c2]}
@@ -342,7 +395,7 @@ class StudioState:
         lr_c = max(0.002, min(0.2, float(cfg.get("lr_c", 0.04))))
         allow_washes = bool(cfg.get("allow_washes", True))
         respawn = bool(cfg.get("respawn", True))
-        use_gpu = bool(cfg.get("use_gpu", True)) and gpu_available()
+        use_gpu = bool(cfg.get("use_gpu", True)) and self.backend == "opencl" and gpu_available()
         fit_mode = str(cfg.get("fit_mode", "crop"))
         seed = int(cfg.get("seed", 7))
         target = _pil_to_square_array(im, size, fit_mode=fit_mode)
@@ -379,14 +432,16 @@ class StudioState:
                 fit_secs = time.time() - t0
                 t1 = time.time()
                 info = {}
+                refine_dev = "cuda" if (self.backend == "cuda" and torch.cuda.is_available()) else "cpu"
                 if steps > 0 and HAS_TORCH:
                     strokes, info = refine_strokes(
-                        strokes, target, steps=steps, n_samples=max(192, min(320, int(size * 2.5))), verbose=False
+                        strokes, target, steps=steps, n_samples=max(192, min(320, int(size * 2.5))),
+                        verbose=False, device=refine_dev,
                     )
                 ref_secs = time.time() - t1
                 out = np.clip(render_strokes(strokes, (size, size), n_samples=max(256, int(size * 3.0)), q=1.0), 0.0, 1.0)
                 out_hd = out
-                backend = "CPU"
+                backend = "CUDA (PyTorch refine)" if refine_dev == "cuda" else "CPU"
 
         loss = mse(out, target)
         return {
@@ -495,14 +550,15 @@ class StudioState:
         with self.lock:
             if self.train_status["running"]:
                 raise RuntimeError("Ya hay un entrenamiento en curso.")
-            if not gpu_available():
-                raise RuntimeError("OpenCL GPU no disponible para entrenar TELAR-GLO.")
+            if self.backend not in ("cuda", "opencl", "cpu"):
+                raise RuntimeError(f"Backend no soportado para entrenar: {self.backend}")
             model_name = _safe_name(cfg.get("model_name", "custom_glo"), "custom_glo")
             self.stop_event.clear()
             self.train_status = {
                 "running": True,
                 "done": False,
                 "error": None,
+                "backend": self.backend_label,
                 "model_name": model_name,
                 "checkpoint": None,
                 "epoch": 0,
@@ -529,7 +585,7 @@ class StudioState:
     def _run_training(self, cfg: dict[str, Any], model_name: str) -> None:
         try:
             size = max(32, min(128, int(cfg.get("size", 64))))
-            strokes = max(16, min(256, int(cfg.get("strokes", 128))))
+            strokes = max(32, min(256, int(cfg.get("strokes", 128))))
             latent_dim = max(8, min(128, int(cfg.get("latent_dim", 32))))
             hidden = max(64, min(1024, int(cfg.get("hidden", 384))))
             n_layers = max(1, min(6, int(cfg.get("layers", 3))))
@@ -552,6 +608,11 @@ class StudioState:
             # Ajustar latent_dim si hay muy pocas imagenes para evitar inestabilidad
             self.log(f"Dataset listo: {N} imgs | clases={class_names} | origen={source_desc}")
 
+            backend = self.backend
+            device = self.device
+            use_opencl = backend == "opencl"
+            self.log(f"Backend de entrenamiento: {self.backend_label}")
+
             torch.manual_seed(seed)
             np.random.seed(seed)
             rng = np.random.default_rng(seed)
@@ -564,7 +625,7 @@ class StudioState:
                 image_size=size,
                 n_layers=n_layers,
                 anchored=anchored,
-            )
+            ).to(device)
             n_params = sum(p.numel() for p in decoder.parameters())
             self.log(f"BezierStrokeDecoder: {n_params:,} params | K={strokes} trazos | anclado={anchored}")
 
@@ -572,7 +633,7 @@ class StudioState:
             z_init /= np.linalg.norm(z_init, axis=1, keepdims=True) + 1e-8
             radius = math.sqrt(float(latent_dim))
             z_init *= radius * 0.5
-            latents = torch.nn.Parameter(torch.tensor(z_init))
+            latents = torch.nn.Parameter(torch.tensor(z_init, device=device))
 
             opt = torch.optim.Adam([
                 {"params": decoder.parameters(), "lr": lr_dec},
@@ -581,14 +642,18 @@ class StudioState:
             sched = torch.optim.lr_scheduler.CosineAnnealingLR(
                 opt, T_max=max(1, epochs), eta_min=lr_dec * 0.12
             )
-            renderer = OpenCLStrokeBatchRenderer(strokes, size, size, n_segs=n_segs)
-
-            n_wash = max(8, int(round(strokes * 0.16)))
-            n_mid = max(16, int(round(strokes * 0.44)))
-            band_gain = np.ones((1, strokes, 1), dtype=np.float32)
-            band_gain[:, :n_wash, :] = 0.65
-            band_gain[:, n_wash : n_wash + n_mid, :] = 1.65
-            band_gain[:, n_wash + n_mid :, :] = 2.40
+            band_gain = _band_gain(strokes)
+            band_gain_t = None
+            if use_opencl:
+                renderer: Any = OpenCLStrokeBatchRenderer(strokes, size, size, n_segs=n_segs)
+                images_t = None
+            else:
+                renderer = TorchStrokeBatchRenderer(
+                    strokes, size, size, n_segs=n_segs, device=device,
+                    compile_mode="auto" if backend == "cuda" else "off",
+                )
+                images_t = torch.tensor(images, dtype=torch.float32, device=device)
+                band_gain_t = torch.tensor(band_gain, dtype=torch.float32, device=device)
             max_norm = radius * 1.15
 
             with self.lock:
@@ -610,24 +675,42 @@ class StudioState:
                     if self.stop_event.is_set():
                         break
                     idx = perm[start : start + batch_size]
-                    idx_t = torch.tensor(idx, dtype=torch.long)
+                    idx_t = torch.tensor(idx, dtype=torch.long, device=device)
                     z_b = latents[idx_t]
                     if z_noise > 0.0:
                         ns = z_noise * max(0.15, 1.0 - 0.7 * (epoch / max(1, epochs)))
                         z_b = z_b + torch.randn_like(z_b) * ns
-                    c_b = torch.tensor(labels[idx], dtype=torch.long)
-                    tgt_b = images[idx]
+                    c_b = torch.tensor(labels[idx], dtype=torch.long, device=device)
 
                     opt.zero_grad(set_to_none=True)
                     p_b, col_b = decoder(z_b, c_b, render_size=size)
-                    with self.gpu_lock:
-                        gp, gc, ms, _ = renderer.forward_and_grad(
-                            p_b.detach().numpy(), col_b.detach().numpy(), tgt_b,
-                            w_grad=w_grad, w_ms=w_ms,
+                    if use_opencl:
+                        tgt_b = images[idx]
+                        with self.gpu_lock:
+                            gp, gc, ms, _ = renderer.forward_and_grad(
+                                p_b.detach().numpy(), col_b.detach().numpy(), tgt_b,
+                                w_grad=w_grad, w_ms=w_ms,
+                            )
+                        gp_bal = np.clip(gp * band_gain, -0.05, 0.05)
+                        gc_bal = np.clip(gc * band_gain, -0.08, 0.08)
+                        torch.autograd.backward(
+                            [p_b, col_b],
+                            [torch.tensor(gp_bal), torch.tensor(gc_bal)],
                         )
-                    gp_bal = np.clip(gp * band_gain, -0.05, 0.05)
-                    gc_bal = np.clip(gc * band_gain, -0.08, 0.08)
-                    torch.autograd.backward([p_b, col_b], [torch.tensor(gp_bal), torch.tensor(gc_bal)])
+                    else:
+                        tgt_b = images_t[idx_t]
+                        img_b = renderer.render(p_b, col_b)  # (B, H, W, 3) diferenciable
+                        with torch.no_grad():
+                            ms = (img_b - tgt_b).pow(2).mean(dim=(1, 2, 3)).cpu().numpy()
+                        loss = telar_loss_torch(
+                            img_b, tgt_b, w_grad=w_grad, w_ms=w_ms
+                        ).sum()
+                        # Gradiente fisico exacto via autograd (CUDA/CPU), igual que train_glo.py
+                        gp, gc = torch.autograd.grad(loss, (p_b, col_b))
+                        gp_bal = torch.clamp(gp * band_gain_t, -0.05, 0.05)
+                        gc_bal = torch.clamp(gc * band_gain_t, -0.08, 0.08)
+                        torch.autograd.backward([p_b, col_b], [gp_bal, gc_bal])
+                        del img_b, loss, gp, gc
                     torch.nn.utils.clip_grad_norm_(decoder.parameters(), 10.0)
                     opt.step()
                     with torch.no_grad():
@@ -647,13 +730,17 @@ class StudioState:
                 previews = None
                 if epoch == 1 or epoch % preview_every == 0 or epoch == epochs:
                     previews = []
-                    with torch.no_grad(), self.gpu_lock:
+                    with torch.no_grad():
                         for pi in preview_idx:
                             zt = latents.data[pi : pi + 1]
-                            ct = torch.tensor([labels[pi]], dtype=torch.long)
+                            ct = torch.tensor([labels[pi]], dtype=torch.long, device=device)
                             pp, cc = decoder(zt, ct, render_size=size)
-                            sts = decoder.strokes_from_tensors(pp[0], cc[0])
-                            ren = np.clip(render_strokes_gpu(sts, (size, size), n_segs=20), 0.0, 1.0)
+                            if use_opencl:
+                                sts = decoder.strokes_from_tensors(pp[0], cc[0])
+                                with self.gpu_lock:
+                                    ren = np.clip(render_strokes_gpu(sts, (size, size), n_segs=20), 0.0, 1.0)
+                            else:
+                                ren = np.clip(renderer.render(pp, cc)[0].detach().cpu().numpy(), 0.0, 1.0)
                             previews.append({
                                 "label": class_names[int(labels[pi])],
                                 "target": _img_to_data_url(images[pi]),
@@ -678,7 +765,10 @@ class StudioState:
             out_dir = CUSTOM_MODELS_DIR / model_name
             out_dir.mkdir(parents=True, exist_ok=True)
             ckpt_path = out_dir / "telar_glo.pt"
-            model = TelarGLOModel(decoder, latents.detach().numpy(), labels, class_names)
+            model = TelarGLOModel(
+                decoder, latents.detach().cpu().numpy(), labels, class_names,
+                backend=backend, device=device,
+            )
             model.save(ckpt_path)
 
             # Metricas finales rapidas
@@ -690,6 +780,7 @@ class StudioState:
             final_psnr = float(np.mean(tr_psnrs)) if tr_psnrs else 0.0
             report = {
                 "model": f"TELAR-GLO custom ({model_name})",
+                "backend": self.backend_label,
                 "source": source_desc,
                 "config": {**cfg, "size": size, "strokes": strokes, "epochs": epochs, "anchored": anchored},
                 "train_count": N,
@@ -754,13 +845,15 @@ class TelarHandler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/status":
             g = gpu_info()
+            b = STATE.backend_info()
             self._send_json({
                 "gpu": {
-                    "available": g.available,
-                    "name": g.name,
-                    "compute_units": g.compute_units,
-                    "mem_mb": g.mem_mb,
+                    "available": bool(b["gpu"]),
+                    "name": b["label"],
+                    "compute_units": g.compute_units if (g.available and b["kind"] == "opencl") else 0,
+                    "mem_mb": g.mem_mb if g.available else 0,
                 },
+                "backend": b,
                 "model": STATE.model_summary(),
                 "models": STATE.list_models(),
                 "datasets": STATE.list_custom_datasets(),
@@ -819,12 +912,21 @@ def main() -> int:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument(
+        "--backend", type=str, default="auto", choices=["auto", "cuda", "opencl", "cpu"],
+        help="backend de render/entrenamiento: auto (CUDA > OpenCL > CPU), cuda, opencl o cpu",
+    )
     args = parser.parse_args()
+    if args.backend != "auto":
+        STATE.configure_backend(args.backend)
 
     url = f"http://{args.host}:{args.port}"
-    g = gpu_info()
+    info = STATE.backend_info()
     print("== TELAR Studio ============================================")
-    print(f"  GPU OpenCL: {g.name if g.available else 'No disponible (CPU)'}")
+    print(f"  Backend: {info['label']}")
+    g = gpu_info()
+    if g.available:
+        print(f"  GPU OpenCL: {g.name}")
     print(f"  Modelo activo: {STATE.loaded_path or 'ninguno'}")
     print(f"  Interfaz web: {url}")
     print("  Pulsa Ctrl+C para cerrar.")

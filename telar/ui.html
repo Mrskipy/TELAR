@@ -251,7 +251,7 @@
       <div class="logo">T</div>
       <div>
         <h1>TELAR <span>Studio</span></h1>
-        <small>Imágenes como exposiciones largas de luz · OpenCL GPU</small>
+        <small>Imágenes como exposiciones largas de luz · GPU CUDA / OpenCL / CPU</small>
       </div>
     </div>
     <div class="badges">
@@ -383,7 +383,7 @@
       </div>
       <div class="row2">
         <div class="field"><label>Tamaño px</label><select id="tr-size"><option value="48">48 px (ultra rápido)</option><option value="64" selected>64 px (recomendado)</option><option value="96">96 px (más detalle)</option></select></div>
-        <div class="field"><label>Pinceladas K</label><input type="number" id="tr-strokes" min="16" max="256" step="8" value="128"></div>
+        <div class="field"><label>Pinceladas K</label><input type="number" id="tr-strokes" min="32" max="256" step="8" value="128"></div>
       </div>
       <div class="row2">
         <div class="field"><label>Épocas</label><input type="number" id="tr-epochs" min="10" max="600" value="120"></div>
@@ -416,7 +416,7 @@
       </details>
 
       <div class="btn-row">
-        <button class="btn btn-primary" id="btn-start-train">Entrenar en GPU</button>
+        <button class="btn btn-primary" id="btn-start-train">Entrenar</button>
         <button class="btn btn-danger" id="btn-stop-train" disabled>Detener</button>
       </div>
     </aside>
@@ -441,7 +441,7 @@
 
       <div class="card">
         <h2>Registro</h2>
-        <div id="tr-logs" class="logbox">Listo para entrenar en OpenCL GPU.</div>
+        <div id="tr-logs" class="logbox">Listo para entrenar (CUDA / OpenCL / CPU).</div>
       </div>
     </div>
   </section>
@@ -473,7 +473,7 @@
         </div>
         <label class="check"><input type="checkbox" id="fit-washes" checked>Washes amplios de fondo</label>
         <label class="check"><input type="checkbox" id="fit-respawn" checked>Re-siembra birth-death</label>
-        <label class="check"><input type="checkbox" id="fit-gpu" checked>Usar GPU OpenCL</label>
+        <label class="check"><input type="checkbox" id="fit-gpu" checked>Usar GPU OpenCL (si está disponible)</label>
       </div>
       <div id="fit-invert-opts" style="display:none;">
         <div class="field"><label>Clase del modelo</label><select id="fit-inv-class"></select></div>
@@ -617,9 +617,12 @@ async function refreshStatus() {
   try {
     const st = await api("/api/status");
     const gpu = st.gpu;
-    $("gpu-badge").innerHTML = gpu.available
-      ? `<span class="dot"></span><span>${gpu.name} (${gpu.compute_units} CUs)</span>`
-      : `<span class="dot off"></span><span>Sin OpenCL GPU (CPU)</span>`;
+    const bk = st.backend;
+    $("gpu-badge").innerHTML = bk
+      ? `<span class="dot${bk.gpu ? "" : " off"}"></span><span>${bk.label}</span>`
+      : (gpu.available
+        ? `<span class="dot"></span><span>${gpu.name} (${gpu.compute_units} CUs)</span>`
+        : `<span class="dot off"></span><span>Sin GPU (CPU)</span>`);
 
     const msel = $("model-select");
     const prevM = msel.value;
@@ -824,7 +827,7 @@ function renderTrainStatus(tr) {
   $("st-eta").textContent = tr.running && tr.eta_secs !== null ? `${tr.eta_secs}s` : (tr.done ? "Listo" : "—");
   const pct = tr.epochs > 0 ? Math.min(100, (tr.epoch / tr.epochs) * 100) : 0;
   $("tr-progress").style.width = pct.toFixed(1) + "%";
-  $("tr-state-lbl").textContent = tr.running ? "Entrenando en GPU..." : (tr.error ? "Error" : (tr.done ? "Completado" : "En espera"));
+  $("tr-state-lbl").textContent = tr.running ? "Entrenando..." : (tr.error ? "Error" : (tr.done ? "Completado" : "En espera"));
   $("btn-start-train").disabled = !!tr.running;
   $("btn-stop-train").disabled = !tr.running;
   drawChart(tr.history);
@@ -897,7 +900,7 @@ $("btn-start-train").addEventListener("click", async () => {
       w_ms: parseFloat($("tr-wms").value),
     };
     await api("/api/train/start", "POST", payload);
-    toast("Entrenamiento iniciado en GPU OpenCL...");
+    toast("Entrenamiento iniciado...");
     startPolling();
   } catch (e) { toast(e.message, true); }
 });

@@ -139,6 +139,86 @@ def resize_sample(img: np.ndarray, size: int) -> np.ndarray:
     return np.asarray(im, dtype=np.float32) / 255.0
 
 
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+
+
+def _square_image(im: Image.Image, size: int, fit_mode: str = "crop") -> np.ndarray:
+    """Convierte una imagen PIL a cuadrado RGB float32 [0,1] (crop central o stretch)."""
+    im = im.convert("RGB")
+    if fit_mode == "crop":
+        w, h = im.size
+        side = min(w, h)
+        left = (w - side) // 2
+        top = (h - side) // 2
+        im = im.crop((left, top, left + side, top + side))
+    im = im.resize((int(size), int(size)), Image.LANCZOS)
+    return np.asarray(im, dtype=np.float32) / 255.0
+
+
+def load_custom_dataset(
+    folder: str | Path,
+    size: int = 64,
+    eval_per_class: int = 2,
+    fit_mode: str = "crop",
+    default_class: str = "custom",
+) -> tuple[list[dict], list[dict], list[str]]:
+    """Carga TUS propias imagenes desde una carpeta local.
+
+    - Cada subcarpeta es una clase; las imagenes sueltas en la raiz van a `default_class`.
+    - Si `eval_per_class > 0`, se reservan hasta esas imagenes por clase (las ultimas en
+      orden alfabetico) como test, dejando siempre al menos 1 para entrenar.
+    - `fit_mode`: "crop" (recorte central cuadrado) o "stretch" (estirar a cuadrado).
+
+    Devuelve (train_samples, test_samples, class_names) con el mismo formato que
+    `load_samples`: dicts {"image": HWC float32 [0,1], "label": int, "name": str}.
+    """
+    folder = Path(folder)
+    if not folder.exists() or not folder.is_dir():
+        raise FileNotFoundError(f"La carpeta no existe: {folder}")
+    files = sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS)
+    if not files:
+        raise ValueError(
+            f"No se encontraron imagenes ({', '.join(sorted(IMAGE_EXTS))}) en: {folder}"
+        )
+
+    groups: dict[str, list[Path]] = {}
+    for p in files:
+        cname = (p.parent.name if p.parent != folder else default_class).strip() or default_class
+        groups.setdefault(cname, []).append(p)
+    class_names = sorted(groups.keys())
+
+    train_raw: list[dict] = []
+    test_raw: list[dict] = []
+    for cls, cname in enumerate(class_names):
+        cls_files = groups[cname]
+        n_eval = 0
+        if eval_per_class > 0 and len(cls_files) > 1:
+            n_eval = min(int(eval_per_class), len(cls_files) - 1)
+        cuts = [
+            (cls_files[: len(cls_files) - n_eval] if n_eval else cls_files, train_raw),
+            (cls_files[len(cls_files) - n_eval :] if n_eval else [], test_raw),
+        ]
+        for split_files, dest in cuts:
+            for p in split_files:
+                try:
+                    with Image.open(p) as im:
+                        arr = _square_image(im, size, fit_mode)
+                except Exception as exc:
+                    print(f"  AVISO: no se pudo leer {p}: {exc}")
+                    continue
+                dest.append({"image": arr, "label": cls, "name": p.stem})
+
+    # Si alguna clase se quedo sin imagenes legibles de train, se elimina y se remapean labels
+    present = sorted({s["label"] for s in train_raw})
+    if len(present) != len(class_names):
+        remap = {old: new for new, old in enumerate(present)}
+        class_names = [class_names[i] for i in present]
+        for s in train_raw + test_raw:
+            s["label"] = remap.get(s["label"], -1)
+        test_raw = [s for s in test_raw if s["label"] >= 0]
+    return train_raw, test_raw, class_names
+
+
 def save_samples(
     samples: list[dict],
     out_dir: str | Path,

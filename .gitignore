@@ -15,4 +15,5 @@ custom_models/
 
 # Salidas de entrenamiento (se regeneran con train_glo.py / train_dataset.py)
 out_*/
+outputs/
 *.part

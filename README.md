@@ -24,31 +24,50 @@ Cada `máscara_k` es la estela gaussiana de una curva (un hilo o una pincelada) 
 
 ---
 
-## Entrenar con GPU T4 en Colab (recomendado para GPU NVIDIA)
+## TELAR Studio (Gradio): entrena y genera con tus imágenes
 
-El notebook [`TELAR_Colab_T4.ipynb`](TELAR_Colab_T4.ipynb) entrena **TELAR-GLO** de principio a fin en una **GPU NVIDIA T4** usando el renderizador **PyTorch CUDA** (`telar/torch_render.py`), que replica exactamente la matemática del renderizador OpenCL y usa `torch.compile` (Inductor/Triton, incluido en Colab) con caída automática a eager si fallara.
+**TELAR Studio** (`telar_gradio.py`) es una interfaz **Gradio** que reúne todo el flujo TELAR-GLO sin tocar código:
 
-1. Abre el notebook en Colab:
-   [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Mrskipy/TELAR/blob/main/TELAR_Colab_T4.ipynb)
-2. `Entorno de ejecución → Cambiar tipo de entorno de ejecución → T4 GPU`.
-3. Ejecuta las celdas en orden:
+| Pestaña | Qué hace |
+|---|---|
+| 🏋️ **Entrenar con mis imágenes** | Sube tus fotos sueltas y/o un **ZIP con una subcarpeta por clase** (`flores/`, `nubes/`…), ajusta hiperparámetros (tamaño, pinceladas, latente, MLP, épocas, batch, lr…) y entrena en **CUDA / OpenCL / CPU** con barra de progreso, PSNR/MSE/ETA, reconstrucciones en vivo, botón de parada y descarga del checkpoint `.pt`. |
+| ✨ **Generar** | Imágenes nuevas por clase a 64–512 px (256×256 por defecto) desde cualquier checkpoint (`custom_models/`, `checkpoints/`, `out_glo*/`), con muestreo de variedad local, mezcla de escenas o gaussiana; descarga en ZIP. |
+| 🌊 **Morph** | Transición suave entre dos clases del modelo activo (interpolación esférica de latentes + embeddings de clase). |
+| 🎨 **Ajustar 1 imagen** | Inversión latente TELAR-GLO (rápida en GPU) o escultura directa de pinceladas (OpenCL GPU, o refinamiento PyTorch CUDA/CPU) sobre una foto tuya. |
+
+Cada dataset subido se guarda en `custom_datasets/<dataset>/<clase>/`, los modelos en `custom_models/<modelo>/telar_glo.pt` (con `metricas_glo.json`) y los resultados/descargas en `outputs/`. El backend se elige solo (`auto` → CUDA → OpenCL → CPU).
+
+### En Colab T4 (recomendado)
+
+Abre [`TELAR_Colab_T4.ipynb`](TELAR_Colab_T4.ipynb) en Colab:
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Mrskipy/TELAR/blob/main/TELAR_Colab_T4.ipynb)
+
+1. `Entorno de ejecución → Cambiar tipo de entorno de ejecución → T4 GPU`.
+2. Ejecuta **solo 2 celdas**:
 
 | Celda | Qué hace |
 |---|---|
-| 1. Comprobar GPU | `nvidia-smi`, `torch.cuda.is_available()`, nombre y VRAM de la GPU |
-| 2. Clonar repo | `git clone https://github.com/Mrskipy/TELAR.git` + descarga CIFAR-10 (~170 MB) en `data/` |
-| 3. Smoke test | Entrenamiento mínimo (2 imgs/clase, 2 épocas) para validar render CUDA + backward + evaluación + galería |
-| 4. Entrenamiento completo | 5.000 imágenes de train (500/clase), 160 pinceladas Bézier, 100 épocas, evaluación en 20 imágenes de test nunca vistas, generación HD 256×256, morphs y galería |
-| 5. Ver resultados | Métricas, imágenes y galería generadas en `out_glo_colab_t4/` |
-| 6. Generar propias | Carga `telar_glo.pt` y genera 10 imágenes nuevas (1 por clase) a 256×256 |
-| 7. Reanudar (opcional) | Continúa desde `telar_glo_last.pt` (o `telar_glo.pt`) con `--init-from` si la sesión de Colab se cortó |
-| 8. Descargar (opcional) | Empaqueta `out_glo_colab_t4/` en un ZIP y lo descarga |
+| 1. Preparar entorno | Comprueba la GPU T4 (`nvidia-smi`, `torch.cuda`), clona/actualiza el repositorio e instala Gradio (~30 s) |
+| 2. Abrir TELAR Studio | `telar_gradio.launch_in_colab(port=7860, height=1000, backend="auto", share=True)`: muestra la interfaz Gradio dentro del notebook (iframe de Colab) y un enlace público temporal `*.gradio.live`; con `auto` usa **CUDA en la T4** |
 
-- El entrenamiento imprime el MSE/PSNR cada pocas épocas y guarda un checkpoint parcial `telar_glo_last.pt` cada 20 épocas.
-- El backend se elige solo: `--backend auto` → **CUDA** si existe → **OpenCL** si hay `pyopencl` → **CPU**. En Colab no hace falta instalar `pyopencl`.
-- Para una corrida más corta en la celda 4 cambia `--per-class 500` por `--per-class 100` (o `--epochs 60`); para desactivar `torch.compile` añade `--compile off`.
+Todo lo demás (subir tus imágenes o un ZIP por clases, entrenar, generar a 256×256, morphs, ajustar 1 imagen) se hace desde la interfaz: **no hay que ejecutar más celdas**. El notebook incluye además una sección opcional por CLI para reproducir el entrenamiento CIFAR-10 de 5.000 imágenes (`train_glo.py --backend cuda ...`, 160 pinceladas, 100 épocas) y ver/descargar sus resultados.
 
-### Backends de render
+### En local
+
+```bash
+pip install "gradio>=4.44,<6"
+python telar_gradio.py                      # http://127.0.0.1:7860 (abre el navegador)
+python telar_gradio.py --backend cuda       # fuerza CUDA (GPU NVIDIA)
+python telar_gradio.py --backend opencl     # fuerza GPU Intel/AMD/NVIDIA vía OpenCL
+python telar_gradio.py --backend cpu        # fuerza CPU
+python telar_gradio.py --port 7861 --no-browser
+python telar_gradio.py --share              # enlace público temporal *.gradio.live
+```
+
+También sigue disponible la interfaz web clásica sin dependencias extra (`python telar_ui.py --port 7860 --backend auto`), con subida de imágenes y entrenamiento en CUDA/OpenCL/CPU, y `train_glo.py --custom-dir ...` para entrenar tus propias imágenes por línea de comandos.
+
+#### Backends de render
 
 | Backend | Módulo | Hardware | Notas |
 |---|---|---|---|
@@ -135,7 +154,15 @@ pip install -r requirements.txt
 # En local con GPU Intel/AMD/NVIDIA por OpenCL, además:
 pip install pyopencl
 
-# Interfaz web local TELAR Studio (sin dependencias extra)
+# TELAR Studio (Gradio): entrena y genera con tus imágenes
+pip install "gradio>=4.44,<6"
+python telar_gradio.py                      # http://127.0.0.1:7860 (abre el navegador)
+python telar_gradio.py --backend cuda       # fuerza CUDA (GPU NVIDIA)
+python telar_gradio.py --backend opencl     # fuerza GPU Intel/AMD/NVIDIA vía OpenCL
+python telar_gradio.py --backend cpu        # fuerza CPU
+python telar_gradio.py --share              # enlace público temporal *.gradio.live
+
+# Interfaz web clásica TELAR Studio (sin dependencias extra)
 python telar_ui.py --port 7860
 
 # Demo con objetivos sintéticos (galaxia, amanecer, esferas, ondas)
@@ -166,6 +193,13 @@ python train_glo.py --backend cuda --per-class 500 --size 64 --strokes 160 \
 #   --compile off         desactiva torch.compile (eager)
 #   --init-from ruta.pt   continúa desde un checkpoint TELAR-GLO
 #   --backend cpu         prueba en CPU
+
+# Entrenar con tus propias imágenes (CLI, CUDA/OpenCL/CPU)
+python train_glo.py --backend auto --custom-dir custom_datasets/mi_dataset \
+    --fit-mode crop --size 64 --strokes 128 --latent-dim 32 \
+    --hidden 384 --layers 3 --epochs 120 --batch-size 16 \
+    --eval-per-class 2 --gen-per-class 4 --hr-size 256 --save-every 20 \
+    --out out_glo_mi_dataset
 
 # Forzar CPU si no hay OpenCL GPU
 python train_dataset.py --cpu --per-class 1 --size 96 --strokes 48 --k 48 --out out_dataset

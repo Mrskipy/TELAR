@@ -11,6 +11,8 @@ cada vector (z, clase) produce K pinceladas Bezier coordinadas entre si:
 Uso:
     python train_glo.py --per-class 100 --size 64 --strokes 160 --epochs 90 --out out_glo
     python train_glo.py --backend cuda --per-class 500 --size 64 --strokes 160 --epochs 100 --out out_glo_5k
+    # con TUS propias imagenes (subcarpetas = clases; carpeta plana = una clase):
+    python train_glo.py --custom-dir custom_datasets/mi_dataset --backend cuda --strokes 128 --epochs 120 --out out_glo_custom
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -25,7 +28,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from telar.dataset import CLASSES, contact_sheet, load_samples, resize_sample
+from telar.dataset import (
+    CLASSES,
+    contact_sheet,
+    load_custom_dataset,
+    load_samples,
+    resize_sample,
+)
 from telar.engine import mse, psnr, save_png, to_uint8
 from telar.gallery import build_gallery
 from telar.glo import (
@@ -118,8 +127,12 @@ def save_morph_strip(
 
 def main() -> int:
     _utf8_stdout()
-    parser = argparse.ArgumentParser(description="Entrena TELAR-GLO en GPU OpenCL")
-    parser.add_argument("--per-class", type=int, default=100, help="imagenes de train por clase (max 1000 en data_batch_1)")
+    parser = argparse.ArgumentParser(description="Entrena TELAR-GLO en GPU (CUDA/OpenCL/CPU)")
+    parser.add_argument("--custom-dir", type=str, default="", help="entrena con TUS imagenes: carpeta con subcarpetas por clase (o plana = una sola clase)")
+    parser.add_argument("--fit-mode", type=str, default="crop", choices=["crop", "stretch"], help="imagenes custom no cuadradas: crop=recorte central, stretch=estirar")
+    parser.add_argument("--default-class", type=str, default="custom", help="nombre de clase para imagenes sueltas en --custom-dir")
+    parser.add_argument("--dataset-name", type=str, default="", help="nombre del dataset custom para la galeria")
+    parser.add_argument("--per-class", type=int, default=100, help="imagenes de train por clase (solo CIFAR-10; max 1000 en data_batch_1)")
     parser.add_argument("--size", type=int, default=64, help="resolucion de entrenamiento (render vectorial sirve a cualquier tamano)")
     parser.add_argument("--strokes", type=int, default=96, help="pinceladas Bezier por escena")
     parser.add_argument("--latent-dim", type=int, default=32)
@@ -135,7 +148,7 @@ def main() -> int:
     parser.add_argument("--n-segs", type=int, default=14)
     parser.add_argument("--compile", type=str, default="auto", choices=["auto", "on", "off"],
                         help="torch.compile (Inductor/Triton) para el render PyTorch: auto=si CUDA, off=eager")
-    parser.add_argument("--eval-per-class", type=int, default=2, help="imagenes de test nunca vistas para inversion latente")
+    parser.add_argument("--eval-per-class", type=int, default=2, help="imagenes de test nunca vistas para inversion latente (en --custom-dir se reservan del final; 0 = ninguna)")
     parser.add_argument("--invert-steps", type=int, default=120)
     parser.add_argument("--gen-per-class", type=int, default=3)
     parser.add_argument("--hr-size", type=int, default=256, help="tamano vectorial de alta resolucion para muestras destacadas")
@@ -177,16 +190,42 @@ def main() -> int:
     print(f"  Backend: {backend_desc}")
 
     print("\n== Datos ===================================================")
-    train_raw = load_samples("data", split="train", per_class=args.per_class, seed=args.seed, verbose=True)
-    test_raw = load_samples("data", split="test", per_class=args.eval_per_class, seed=args.seed + 101, verbose=False)
+    custom_folder: Path | None = None
+    if args.custom_dir:
+        custom_folder = Path(args.custom_dir)
+        try:
+            train_raw, test_raw, class_names = load_custom_dataset(
+                custom_folder,
+                size=args.size,
+                eval_per_class=args.eval_per_class,
+                fit_mode=args.fit_mode,
+                default_class=args.default_class,
+            )
+        except Exception as exc:
+            print(f"ERROR: {exc}")
+            return 1
+        dataset_name = args.dataset_name.strip() or custom_folder.name
+    else:
+        train_raw = load_samples("data", split="train", per_class=args.per_class, seed=args.seed, verbose=True)
+        test_raw = load_samples("data", split="test", per_class=args.eval_per_class, seed=args.seed + 101, verbose=False)
+        class_names = list(CLASSES)
+        dataset_name = "CIFAR-10"
     N = len(train_raw)
+    if N == 0:
+        print("ERROR: no hay imagenes de entrenamiento.")
+        return 1
     images = np.stack([resize_sample(s["image"], args.size) for s in train_raw], axis=0).astype(np.float32)
     labels = np.array([int(s["label"]) for s in train_raw], dtype=np.int64)
-    print(f"  train: {N} imgs ({args.per_class}/clase) @ {args.size}x{args.size} | test: {len(test_raw)} imgs | K={args.strokes} trazos")
+    if custom_folder is not None:
+        shown = ", ".join(class_names[:8]) + ("..." if len(class_names) > 8 else "")
+        print(f"  dataset: {dataset_name} ({custom_folder}) | {len(class_names)} clase(s): {shown}")
+        print(f"  train: {N} imgs @ {args.size}x{args.size} | test: {len(test_raw)} imgs | K={args.strokes} trazos")
+    else:
+        print(f"  train: {N} imgs ({args.per_class}/clase) @ {args.size}x{args.size} | test: {len(test_raw)} imgs | K={args.strokes} trazos")
 
     decoder = BezierStrokeDecoder(
         latent_dim=args.latent_dim,
-        n_classes=len(CLASSES),
+        n_classes=len(class_names),
         n_strokes=args.strokes,
         hidden=args.hidden,
         image_size=args.size,
@@ -207,6 +246,7 @@ def main() -> int:
         cfg = ckpt["config"]
         compat = (
             cfg.get("latent_dim") == args.latent_dim
+            and cfg.get("n_classes") == len(class_names)
             and cfg.get("n_strokes") == args.strokes
             and cfg.get("hidden") == args.hidden
             and cfg.get("image_size") == args.size
@@ -247,7 +287,7 @@ def main() -> int:
                 "state_dict": {k: v.detach().cpu() for k, v in decoder.state_dict().items()},
                 "latents": latents.detach().cpu().numpy().copy(),
                 "labels": labels,
-                "class_names": CLASSES,
+                "class_names": class_names,
             },
             str(path),
         )
@@ -363,7 +403,7 @@ def main() -> int:
 
     train_secs = time.time() - t_train
     model = TelarGLOModel(
-        decoder, latents.detach().cpu().numpy(), labels, CLASSES,
+        decoder, latents.detach().cpu().numpy(), labels, class_names,
         backend=backend, device=device,
     )
     ckpt_path = out / "telar_glo.pt"
@@ -372,7 +412,7 @@ def main() -> int:
     print("\n== 1. Reconstrucciones de train (2 por clase) ==============")
     tr_psnrs, tr_ssims = [], []
     eval_train_imgs, eval_train_names = [], []
-    for cls in range(len(CLASSES)):
+    for cls in range(len(class_names)):
         cidx = np.where(labels == cls)[0]
         # Medir muestra de hasta 10/clase para reporte solido rapido
         for j, i in enumerate(cidx[: min(10, len(cidx))]):
@@ -382,7 +422,7 @@ def main() -> int:
             tr_ssims.append(float(ssim_score(img, images[i])))
             if j < 2:
                 eval_train_imgs.append(images[i])
-                eval_train_names.append(f"real {CLASSES[cls]}")
+                eval_train_names.append(f"real {class_names[cls]}")
                 eval_train_imgs.append(img)
                 eval_train_names.append(f"GLO {psnr(loss):.1f}dB")
     contact_sheet(eval_train_imgs, eval_train_names, out / "train_real_vs_glo.png", cols=4, cell=96)
@@ -391,29 +431,35 @@ def main() -> int:
     print("\n== 2. Inversion latente en TEST (nunca vistas) =============")
     test_rows = []
     t_imgs, t_names = [], []
-    for i, s in enumerate(test_raw):
-        tgt = resize_sample(s["image"], args.size)
-        cls = int(s["label"])
-        _, inv_img, p_db, ss = model.invert_image(
-            tgt, cls, steps=args.invert_steps, w_grad=args.w_grad, w_ms=args.w_ms
-        )
-        test_rows.append({"i": i, "name": s["name"], "psnr": p_db, "ssim": ss})
-        if i < 10:
-            t_imgs.append(tgt)
-            t_names.append(f"test {s['name']}")
-            t_imgs.append(inv_img)
-            t_names.append(f"inv {p_db:.1f}dB")
-        print(f"  [{i + 1:>2}/{len(test_raw)}] {s['name']:<8} PSNR {p_db:5.2f} dB | SSIM {ss:.3f}")
-    contact_sheet(t_imgs, t_names, out / "test_inversion.png", cols=4, cell=96)
-    test_psnr = float(np.mean([r["psnr"] for r in test_rows]))
-    test_ssim = float(np.mean([r["ssim"] for r in test_rows]))
-    print(f"  TEST MEDIA ({len(test_rows)} imgs): PSNR {test_psnr:.2f} dB | SSIM {test_ssim:.4f}")
+    if test_raw:
+        for i, s in enumerate(test_raw):
+            tgt = resize_sample(s["image"], args.size)
+            cls = int(s["label"])
+            _, inv_img, p_db, ss = model.invert_image(
+                tgt, cls, steps=args.invert_steps, w_grad=args.w_grad, w_ms=args.w_ms
+            )
+            test_rows.append({"i": i, "name": s["name"], "psnr": p_db, "ssim": ss})
+            if i < 10:
+                t_imgs.append(tgt)
+                t_names.append(f"test {s['name'][:16]}")
+                t_imgs.append(inv_img)
+                t_names.append(f"inv {p_db:.1f}dB")
+            print(f"  [{i + 1:>2}/{len(test_raw)}] {s['name']:<8} PSNR {p_db:5.2f} dB | SSIM {ss:.3f}")
+        contact_sheet(t_imgs, t_names, out / "test_inversion.png", cols=4, cell=96)
+        test_psnr = float(np.mean([r["psnr"] for r in test_rows]))
+        test_ssim = float(np.mean([r["ssim"] for r in test_rows]))
+        print(f"  TEST MEDIA ({len(test_rows)} imgs): PSNR {test_psnr:.2f} dB | SSIM {test_ssim:.4f}")
+    else:
+        test_psnr = None
+        test_ssim = None
+        print("  (sin imagenes de test: usa --eval-per-class 0 o clases con >= 2 imagenes)")
 
     print("\n== 3. Generacion NUEVA por clase (+ vecino mas cercano) ====")
     gen_imgs, gen_names = [], []
     nn_imgs, nn_names = [], []
     hr_saved = []
-    for cls, cname in enumerate(CLASSES):
+    for cls, cname in enumerate(class_names):
+        safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", cname).strip("_") or f"clase{cls}"
         for j in range(args.gen_per_class):
             mode = "local_manifold" if j < args.gen_per_class - 1 else "gaussian"
             z_new, nn_idx = model.sample_novel_latent(rng, cls, mode=mode, shrink=0.72)
@@ -428,31 +474,41 @@ def main() -> int:
                 nn_names.append("vecino train")
                 # Render vectorial de alta resolucion (256x256 o --hr-size)
                 hr_img, _ = model.render_latent(z_new, cls, render_size=args.hr_size, n_segs=30)
-                hr_path = out / f"generada_hd_{cname}.png"
+                hr_path = out / f"generada_hd_{safe_name}.png"
                 save_png(hr_img, str(hr_path))
                 hr_saved.append(str(hr_path))
-    contact_sheet(gen_imgs, gen_names, out / "generadas_por_clase.png", cols=max(3, args.gen_per_class * 2), cell=112)
-    contact_sheet(nn_imgs, nn_names, out / "novedad_vs_vecino_train.png", cols=4, cell=96)
+    if gen_imgs:
+        contact_sheet(gen_imgs, gen_names, out / "generadas_por_clase.png", cols=max(3, args.gen_per_class * 2), cell=112)
+        contact_sheet(nn_imgs, nn_names, out / "novedad_vs_vecino_train.png", cols=4, cell=96)
     # Hoja de muestras HD
     if hr_saved:
         from PIL import Image
         hd_arrs = [np.asarray(Image.open(p).convert("RGB"), dtype=np.float32) / 255.0 for p in hr_saved]
-        contact_sheet(hd_arrs, [c for c in CLASSES], out / "generadas_hd_256.png", cols=5, cell=140)
+        contact_sheet(hd_arrs, [c for c in class_names[: len(hd_arrs)]], out / "generadas_hd_256.png", cols=5, cell=140)
 
     print("\n== 4. Morphs suaves en espacio de pinceladas ===============")
     morph_pairs = []
-    for cls in (0, 1, 6, 7, 8):
+    for cls in range(len(class_names)):
         cidx = np.where(labels == cls)[0]
         if len(cidx) >= 2:
-            morph_pairs.append((int(cidx[0]), cls, int(cidx[1]), cls, CLASSES[cls]))
-    # Un morph entre clases distintas (avion -> barco)
-    if len(np.where(labels == 0)[0]) and len(np.where(labels == 8)[0]):
-        morph_pairs.append((int(np.where(labels == 0)[0][0]), 0, int(np.where(labels == 8)[0][0]), 8, "avion->barco"))
-    save_morph_strip(model, morph_pairs, out / "morphs_latentes.png", steps=8, render_size=96)
+            morph_pairs.append((int(cidx[0]), cls, int(cidx[1]), cls, class_names[cls]))
+        if len(morph_pairs) >= 5:
+            break
+    # Un morph entre clases distintas si hay >= 2 clases
+    if len(class_names) >= 2:
+        idx0 = np.where(labels == 0)[0]
+        idx1 = np.where(labels == 1)[0]
+        if len(idx0) and len(idx1):
+            morph_pairs.append((int(idx0[0]), 0, int(idx1[0]), 1, f"{class_names[0]}->{class_names[1]}"))
+    if morph_pairs:
+        save_morph_strip(model, morph_pairs, out / "morphs_latentes.png", steps=8, render_size=96)
 
     report = {
         "model": f"TELAR-GLO (BezierStrokeDecoder + {backend.upper()})",
         "backend": backend_desc,
+        "dataset": dataset_name,
+        "custom_dir": str(custom_folder) if custom_folder is not None else None,
+        "classes": class_names,
         "config": vars(args),
         "n_params": int(n_params),
         "train_count": N,
@@ -468,15 +524,23 @@ def main() -> int:
     }
     (out / "metricas_glo.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    if custom_folder is not None:
+        src_desc = f"{N} imagenes propias ({dataset_name}, {len(class_names)} clase(s))"
+    else:
+        src_desc = f"{N} imagenes reales de CIFAR-10"
+    if test_psnr is not None:
+        test_desc = f"Test inversion PSNR {test_psnr:.2f} dB."
+    else:
+        test_desc = "Sin test de inversion (eval-per-class=0 o <2 imgs/clase)."
     html = build_gallery(
         out,
         title="TELAR-GLO / Generador de Pinceladas de Luz",
         subtitle=(
-            f"Variedad latente conjunta aprendida sobre {N} imagenes reales de CIFAR-10 "
+            f"Variedad latente conjunta aprendida sobre {src_desc} "
             f"en {backend_desc}: {args.strokes} pinceladas Bezier vectoriales "
             f"por escena, sin difusion, sin GAN, sin VAE y sin decodificador de pixeles. "
             f"Train PSNR {report['train_psnr_sample_mean']:.2f} dB (SSIM {report['train_ssim_sample_mean']:.3f}) | "
-            f"Test inversion PSNR {test_psnr:.2f} dB."
+            f"{test_desc}"
         ),
     )
     print(f"\nCheckpoint: {ckpt_path.resolve()}")

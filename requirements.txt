@@ -5,3 +5,6 @@ torch>=2.2
 # Opcional: backend OpenCL para GPU Intel Iris Xe / AMD / NVIDIA en local
 # (en Colab T4 no hace falta: se usa el renderizador PyTorch CUDA)
 # pyopencl>=2024.1
+
+# Opcional: interfaz TELAR Studio con Gradio (entrenar con tus imágenes, generar, morph, ajustar)
+# gradio>=4.44,<6

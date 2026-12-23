@@ -63,6 +63,7 @@ def refine_strokes(
     w_ms: float = 0.25,
     verbose: bool = True,
     seed: int = 0,
+    device: str | torch.device | None = None,
 ) -> tuple[list[Stroke], dict]:
     if not HAS_TORCH:
         if verbose:
@@ -71,20 +72,22 @@ def refine_strokes(
     if not strokes:
         return strokes, {"skipped": True}
 
+    dev = torch.device(device) if device is not None else torch.device("cpu")
     torch.manual_seed(seed)
     target_np = np.asarray(target, dtype=np.float64)
     H, W = target_np.shape[:2]
-    target_t = torch.tensor(target_np, dtype=torch.float32)
+    target_t = torch.tensor(target_np, dtype=torch.float32, device=dev)
     size = float(min(H, W))
 
     rows = np.stack([st.to_row() for st in strokes], axis=0).astype(np.float32)
     colors_np = np.stack([np.asarray(st.color, dtype=np.float32) for st in strokes], axis=0)
     coords_np = rows[:, :8].reshape(-1, 4, 2)
     scale_xy = np.array([W, H], dtype=np.float32).reshape(1, 1, 2)
+    scale_t = torch.tensor(scale_xy, dtype=torch.float32, device=dev)
 
-    xy = torch.tensor(coords_np / scale_xy, requires_grad=True)
-    sig = torch.tensor((rows[:, 8:9] / 2.0).astype(np.float32), requires_grad=True)
-    colors = torch.tensor(colors_np, requires_grad=True)
+    xy = torch.tensor(coords_np / scale_xy, device=dev, requires_grad=True)
+    sig = torch.tensor((rows[:, 8:9] / 2.0).astype(np.float32), device=dev, requires_grad=True)
+    colors = torch.tensor(colors_np, device=dev, requires_grad=True)
 
     optimizer = torch.optim.Adam(
         [
@@ -105,7 +108,7 @@ def refine_strokes(
 
     for step in range(int(steps)):
         optimizer.zero_grad(set_to_none=True)
-        coords = (xy * torch.tensor(scale_xy)).clamp(-0.25 * size, 1.25 * size)
+        coords = (xy * scale_t).clamp(-0.25 * size, 1.25 * size)
         sigma = (sig * 2.0).clamp(0.30, 8.0)
         c = colors.clamp(0.0, 4.0)
         img = _render_strokes_torch(coords, sigma, c, H, W, n_samples)
