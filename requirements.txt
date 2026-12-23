@@ -1,0 +1,7 @@
+numpy>=1.26
+pillow>=10.0
+torch>=2.2
+
+# Opcional: backend OpenCL para GPU Intel Iris Xe / AMD / NVIDIA en local
+# (en Colab T4 no hace falta: se usa el renderizador PyTorch CUDA)
+# pyopencl>=2024.1

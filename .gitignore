@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+.env
+
+# Caché de datos y pesos pesados / regenerables
+data/
+custom_datasets/
+custom_models/
+
+# Salidas de entrenamiento (se regeneran con train_glo.py / train_dataset.py)
+out_*/
+*.part

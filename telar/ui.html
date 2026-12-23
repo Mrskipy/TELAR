@@ -1,0 +1,973 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TELAR Studio</title>
+<style>
+  :root {
+    --bg: #07080d;
+    --panel: rgba(16, 19, 29, 0.88);
+    --panel-2: #121623;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-hi: rgba(255, 184, 107, 0.42);
+    --text: #eceef5;
+    --muted: #8e96ad;
+    --accent: #ffb86b;
+    --accent-2: #ff8c52;
+    --ok: #5be4a8;
+    --err: #ff6b7a;
+    --cyan: #6ec6ff;
+    --radius: 16px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 500px at 12% -5%, rgba(255,184,107,0.10), transparent 60%),
+      radial-gradient(700px 450px at 90% 0%, rgba(110,198,255,0.08), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    line-height: 1.45;
+  }
+
+  /* Header */
+  header {
+    position: sticky; top: 0; z-index: 20;
+    backdrop-filter: blur(14px);
+    background: rgba(7, 8, 13, 0.82);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar {
+    max-width: 1400px; margin: 0 auto; padding: 14px 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: radial-gradient(circle at 30% 30%, #ffe1b5, var(--accent) 45%, #8a4218 100%);
+    box-shadow: 0 0 22px rgba(255, 184, 107, 0.35);
+    display: grid; place-items: center; color: #16100a; font-weight: 900; font-size: 16px;
+  }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
+  .brand h1 span { color: var(--accent); }
+  .brand small { display: block; color: var(--muted); font-size: 11px; letter-spacing: 0.04em; }
+
+  .badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    font-size: 12px; padding: 6px 11px; border-radius: 999px;
+    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+    color: var(--muted); display: inline-flex; align-items: center; gap: 7px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.off { background: var(--err); box-shadow: none; }
+
+  /* Tabs */
+  nav.tabs {
+    max-width: 1400px; margin: 0 auto; padding: 0 24px;
+    display: flex; gap: 6px;
+  }
+  .tab-btn {
+    border: none; background: transparent; color: var(--muted);
+    padding: 12px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
+    border-bottom: 2px solid transparent; transition: 0.16s ease;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* Layout */
+  main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: grid; grid-template-columns: 360px 1fr; gap: 22px; align-items: start; }
+  @media (max-width: 980px) {
+    .tab-panel.active { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  }
+  .card h2 {
+    margin: 0 0 14px; font-size: 14px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--accent); display: flex; align-items: center; justify-content: space-between;
+  }
+  .card h3 { margin: 16px 0 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+  /* Forms */
+  .field { margin-bottom: 12px; }
+  .field label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: var(--muted); margin-bottom: 5px;
+  }
+  .field label strong { color: var(--text); font-family: var(--mono); font-size: 12px; }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 11px; font-size: 13px; outline: none; transition: 0.15s;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, select:focus { border-color: var(--border-hi); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check {
+    display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text);
+    margin: 8px 0; cursor: pointer; user-select: none;
+  }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+  details { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+  summary {
+    cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted);
+    letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 10px;
+  }
+  summary:hover { color: var(--accent); }
+
+  /* Buttons */
+  .btn {
+    width: 100%; border: none; border-radius: 11px; padding: 11px 16px;
+    font-size: 14px; font-weight: 700; cursor: pointer; transition: 0.16s ease;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #1a1109; box-shadow: 0 6px 20px rgba(255, 160, 80, 0.25);
+  }
+  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+  .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-ghost {
+    background: rgba(255,255,255,0.05); color: var(--text); border: 1px solid var(--border);
+  }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--border-hi); color: var(--accent); }
+  .btn-danger {
+    background: rgba(255,107,122,0.14); color: var(--err); border: 1px solid rgba(255,107,122,0.35);
+  }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+
+  /* Drop zone */
+  .dropzone {
+    border: 1.5px dashed rgba(255,184,107,0.35); border-radius: 12px;
+    padding: 18px 14px; text-align: center; background: rgba(255,184,107,0.03);
+    cursor: pointer; transition: 0.15s; margin-bottom: 12px;
+  }
+  .dropzone:hover, .dropzone.drag { background: rgba(255,184,107,0.09); border-color: var(--accent); }
+  .dropzone strong { color: var(--accent); display: block; font-size: 13px; }
+  .dropzone span { color: var(--muted); font-size: 12px; }
+
+  /* Output grids */
+  .stack { display: flex; flex-direction: column; gap: 18px; }
+  .gallery {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px;
+  }
+  .tile {
+    background: #0d1018; border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  }
+  .tile img { width: 100%; display: block; aspect-ratio: 1; object-fit: cover; image-rendering: auto; }
+  .tile .meta {
+    padding: 8px 10px; display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: var(--muted);
+  }
+  .tile a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  .tile a:hover { text-decoration: underline; }
+  .pair-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; background: #1e2334; }
+  .pair-mini img { aspect-ratio: 1; width: 100%; display: block; object-fit: cover; }
+
+  .morph-strip {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px;
+  }
+  .morph-strip img { width: 100%; border-radius: 8px; border: 1px solid var(--border); display: block; }
+
+  /* Progress & Chart */
+  .progress-wrap {
+    height: 10px; border-radius: 999px; background: rgba(255,255,255,0.06);
+    overflow: hidden; margin: 10px 0;
+  }
+  .progress-bar {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, var(--accent-2), var(--accent), var(--ok));
+    transition: width 0.25s ease;
+  }
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+  }
+  @media (max-width: 640px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+  .stat {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+  }
+  .stat span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .stat strong { font-size: 18px; font-family: var(--mono); color: var(--text); }
+  svg.chart { width: 100%; height: 180px; background: #0c0f17; border: 1px solid var(--border); border-radius: 12px; display: block; }
+
+  .logbox {
+    background: #090b11; border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; color: #b6bfd4;
+    height: 150px; overflow-y: auto; white-space: pre-wrap;
+  }
+
+  /* Compare slider */
+  .compare-box {
+    position: relative; width: 100%; max-width: 440px; aspect-ratio: 1;
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--border);
+    background: #0a0c13; user-select: none; margin: 0 auto;
+  }
+  .compare-box img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+  }
+  .compare-overlay { position: absolute; inset: 0; overflow: hidden; width: 50%; }
+  .compare-line {
+    position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+    background: var(--accent); box-shadow: 0 0 10px var(--accent); pointer-events: none;
+  }
+  .compare-label {
+    position: absolute; bottom: 10px; font-size: 11px; font-weight: 700;
+    background: rgba(7,8,13,0.75); padding: 3px 8px; border-radius: 6px; letter-spacing: 0.06em;
+  }
+  .compare-label.l { left: 10px; color: var(--cyan); }
+  .compare-label.r { right: 10px; color: var(--accent); }
+
+  .empty {
+    padding: 36px 20px; text-align: center; color: var(--muted); font-size: 13px;
+    border: 1px dashed var(--border); border-radius: 12px;
+  }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; z-index: 50;
+    background: #171c2b; border: 1px solid var(--border-hi); color: var(--text);
+    padding: 11px 16px; border-radius: 12px; font-size: 13px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.45); opacity: 0; pointer-events: none;
+    transform: translateY(10px); transition: 0.2s ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.err { border-color: rgba(255,107,122,0.6); color: #ffd4d8; }
+  .thumb-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; max-height: 110px; overflow-y: auto; }
+  .thumb-row img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+<header>
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo">T</div>
+      <div>
+        <h1>TELAR <span>Studio</span></h1>
+        <small>Imágenes como exposiciones largas de luz · OpenCL GPU</small>
+      </div>
+    </div>
+    <div class="badges">
+      <div class="badge" id="gpu-badge"><span class="dot off"></span><span>Detectando GPU...</span></div>
+      <div class="badge" id="model-badge">Sin modelo</div>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="train">🧠 Entrenar (Mis imágenes)</button>
+    <button class="tab-btn" data-tab="generate">✨ Generar</button>
+    <button class="tab-btn" data-tab="fit">🎯 Ajustar 1 imagen</button>
+    <button class="tab-btn" data-tab="checkpoints">📦 Checkpoints</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ======================= TAB 1: GENERAR ======================= -->
+  <section id="tab-generate" class="tab-panel">
+    <aside class="card">
+      <h2>Generación</h2>
+      <div class="field" style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel-2);padding:8px 10px;border-radius:10px;border:1px solid var(--border);">
+        <span style="font-size:12px;color:var(--muted);">Modelo activo: <strong id="gen-active-model" style="color:var(--text);">—</strong></span>
+        <button class="btn btn-ghost" id="btn-go-ckpts" style="width:auto;padding:5px 10px;font-size:11px;">Cambiar</button>
+      </div>
+
+      <div class="field">
+        <label>Clase <strong id="class-count-lbl"></strong></label>
+        <select id="gen-class"></select>
+      </div>
+      <div class="field">
+        <label>Modo de muestreo</label>
+        <select id="gen-mode">
+          <option value="local_manifold">local_manifold (más nítido y coherente)</option>
+          <option value="gaussian">gaussian (más diverso / creativo)</option>
+          <option value="slerp_manifold">slerp_manifold (mezcla global de 3)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Cantidad de imágenes <strong id="val-gen-n">6</strong></label>
+        <input type="range" id="gen-n" min="1" max="12" value="6">
+      </div>
+      <div class="field">
+        <label>Resolución vectorial HD <strong id="val-gen-size">128 px</strong></label>
+        <input type="range" id="gen-size" min="64" max="512" step="32" value="128">
+      </div>
+      <div class="field">
+        <label>Temperatura / Shrink (gaussian) <strong id="val-gen-shrink">0.72</strong></label>
+        <input type="range" id="gen-shrink" min="0.15" max="1.60" step="0.05" value="0.72">
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label>Seed</label>
+          <input type="number" id="gen-seed" value="42">
+        </div>
+        <div class="field">
+          <label>Segmentos Bézier</label>
+          <input type="number" id="gen-segs" min="8" max="32" value="24">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="gen-neighbor" checked>Mostrar vecino más cercano en train (novedad)</label>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btn-generate">Generar</button>
+        <button class="btn btn-ghost" id="btn-rand-seed">🎲 Seed azar</button>
+      </div>
+
+      <details>
+        <summary>Morph entre 2 escenas</summary>
+        <div class="row2">
+          <div class="field"><label>Clase A</label><select id="morph-a"></select></div>
+          <div class="field"><label>Clase B</label><select id="morph-b"></select></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Pasos</label><input type="number" id="morph-steps" min="3" max="16" value="8"></div>
+          <div class="field"><label>Tamaño</label><input type="number" id="morph-size" min="48" max="256" step="16" value="96"></div>
+        </div>
+        <button class="btn btn-ghost" id="btn-morph">Generar tira morph</button>
+      </details>
+    </aside>
+
+    <div class="stack">
+      <div class="card">
+        <h2>Escenas generadas <span id="gen-timing" style="color:var(--muted);font-family:var(--mono);font-size:11px;"></span></h2>
+        <div id="gen-output" class="gallery"><div class="empty" style="grid-column:1/-1;">Elige una clase y pulsa <b>Generar</b> para renderizar nuevas exposiciones de luz en GPU.</div></div>
+      </div>
+      <div class="card" id="morph-card" style="display:none;">
+        <h2>Transición latente (morph vectorial) <span id="morph-title" style="color:var(--muted);font-size:11px;"></span></h2>
+        <div id="morph-output" class="morph-strip"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= TAB 2: ENTRENAR ======================= -->
+  <section id="tab-train" class="tab-panel active">
+    <aside class="card">
+      <h2>Dataset personalizado</h2>
+      <div class="dropzone" id="train-drop">
+        <strong>Suelta tus imágenes aquí o haz clic</strong>
+        <span>PNG, JPG, WEBP · Puedes subir varias tandas con distintas clases</span>
+        <input type="file" id="train-file-input" accept="image/*" multiple style="display:none;">
+      </div>
+      <div class="row2">
+        <div class="field">
+          <label>Nombre dataset</label>
+          <input type="text" id="tr-ds-name" value="mi_dataset">
+        </div>
+        <div class="field">
+          <label>Etiqueta / Clase</label>
+          <input type="text" id="tr-class-name" value="custom">
+        </div>
+      </div>
+      <div id="upload-preview" class="thumb-row"></div>
+      <button class="btn btn-ghost" id="btn-upload-ds" style="margin-bottom:10px;">Guardar imágenes en dataset (<span id="upload-count">0</span>)</button>
+
+      <div class="field">
+        <label>O elegir dataset guardado</label>
+        <select id="tr-saved-ds"><option value="">-- usar dataset subido arriba --</option></select>
+      </div>
+      <div class="field">
+        <label>O ruta de carpeta local (opcional)</label>
+        <input type="text" id="tr-folder" placeholder="C:\ruta\a\mis_imagenes">
+      </div>
+
+      <h3>Configuración TELAR-GLO</h3>
+      <div class="row2">
+        <div class="field"><label>Nombre modelo</label><input type="text" id="tr-model-name" value="mi_modelo"></div>
+        <div class="field"><label>Encuadre</label>
+          <select id="tr-fit-mode"><option value="crop">Recorte centro</option><option value="stretch">Ajustar completo</option></select>
+        </div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Tamaño px</label><select id="tr-size"><option value="48">48 px (ultra rápido)</option><option value="64" selected>64 px (recomendado)</option><option value="96">96 px (más detalle)</option></select></div>
+        <div class="field"><label>Pinceladas K</label><input type="number" id="tr-strokes" min="16" max="256" step="8" value="128"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Épocas</label><input type="number" id="tr-epochs" min="10" max="600" value="120"></div>
+        <div class="field"><label>Batch size</label><input type="number" id="tr-batch" min="1" max="64" value="16"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="tr-anchored" checked>Anclaje elástico multi-escala (recomendado, +3.8 dB)</label>
+
+      <details>
+        <summary>Hiperparámetros avanzados</summary>
+        <div class="row2">
+          <div class="field"><label>Latent dim</label><input type="number" id="tr-latent" min="8" max="128" value="32"></div>
+          <div class="field"><label>Hidden</label><input type="number" id="tr-hidden" min="64" max="1024" step="64" value="384"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Capas MLP</label><input type="number" id="tr-layers" min="1" max="6" value="3"></div>
+          <div class="field"><label>Segmentos</label><input type="number" id="tr-segs" min="8" max="24" value="14"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>LR decoder</label><input type="number" id="tr-lr-dec" step="0.0002" value="0.0025"></div>
+          <div class="field"><label>LR latentes</label><input type="number" id="tr-lr-z" step="0.01" value="0.12"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>Ruido z</label><input type="number" id="tr-znoise" step="0.01" value="0.04"></div>
+          <div class="field"><label>Seed</label><input type="number" id="tr-seed" value="7"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label>w_grad (bordes)</label><input type="number" id="tr-wgrad" step="0.01" value="0.06"></div>
+          <div class="field"><label>w_ms (multiescala)</label><input type="number" id="tr-wms" step="0.05" value="0.25"></div>
+        </div>
+      </details>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btn-start-train">Entrenar en GPU</button>
+        <button class="btn btn-danger" id="btn-stop-train" disabled>Detener</button>
+      </div>
+    </aside>
+
+    <div class="stack">
+      <div class="card">
+        <h2>Progreso de entrenamiento <span id="tr-state-lbl" style="color:var(--muted);font-size:11px;">En espera</span></h2>
+        <div class="stats-grid">
+          <div class="stat"><span>Época</span><strong id="st-epoch">0/0</strong></div>
+          <div class="stat"><span>PSNR</span><strong id="st-psnr">—</strong></div>
+          <div class="stat"><span>MSE</span><strong id="st-mse">—</strong></div>
+          <div class="stat"><span>ETA</span><strong id="st-eta">—</strong></div>
+        </div>
+        <div class="progress-wrap"><div class="progress-bar" id="tr-progress"></div></div>
+        <svg class="chart" id="tr-chart" viewBox="0 0 600 180" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="card">
+        <h2>Reconstrucciones en vivo (real | TELAR)</h2>
+        <div id="tr-previews" class="gallery"><div class="empty" style="grid-column:1/-1;">Cuando empiece el entrenamiento verás aquí tus imágenes reconstruidas en vivo con pinceladas de luz.</div></div>
+      </div>
+
+      <div class="card">
+        <h2>Registro</h2>
+        <div id="tr-logs" class="logbox">Listo para entrenar en OpenCL GPU.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= TAB 3: AJUSTAR 1 IMAGEN ======================= -->
+  <section id="tab-fit" class="tab-panel">
+    <aside class="card">
+      <h2>Ajuste rápido (1 imagen)</h2>
+      <div class="dropzone" id="fit-drop">
+        <strong>Sube tu imagen custom</strong>
+        <span>Arrastra una foto PNG/JPG/WEBP o haz clic</span>
+        <input type="file" id="fit-file-input" accept="image/*" style="display:none;">
+      </div>
+      <div class="field">
+        <label>Método</label>
+        <select id="fit-method">
+          <option value="sculpt">Ajuste directo GPU (ultra fiel, ~1s)</option>
+          <option value="invert">Inversión latente TELAR-GLO (variedad aprendida)</option>
+        </select>
+      </div>
+      <div id="fit-sculpt-opts">
+        <div class="field"><label>Resolución de ajuste <strong id="val-fit-size">96 px</strong></label><input type="range" id="fit-size" min="48" max="192" step="16" value="96"></div>
+        <div class="field"><label>Exportación HD vectorial <strong id="val-fit-hd">256 px</strong></label><input type="range" id="fit-hd" min="96" max="512" step="32" value="256"></div>
+        <div class="field"><label>Pinceladas <strong id="val-fit-strokes">80</strong></label><input type="range" id="fit-strokes" min="16" max="240" step="8" value="80"></div>
+        <div class="field"><label>Pasos Adam <strong id="val-fit-steps">260</strong></label><input type="range" id="fit-steps" min="0" max="500" step="20" value="260"></div>
+        <div class="row2">
+          <div class="field"><label>w_grad</label><input type="number" id="fit-wgrad" step="0.01" value="0.08"></div>
+          <div class="field"><label>w_ms</label><input type="number" id="fit-wms" step="0.05" value="0.25"></div>
+        </div>
+        <label class="check"><input type="checkbox" id="fit-washes" checked>Washes amplios de fondo</label>
+        <label class="check"><input type="checkbox" id="fit-respawn" checked>Re-siembra birth-death</label>
+        <label class="check"><input type="checkbox" id="fit-gpu" checked>Usar GPU OpenCL</label>
+      </div>
+      <div id="fit-invert-opts" style="display:none;">
+        <div class="field"><label>Clase del modelo</label><select id="fit-inv-class"></select></div>
+        <div class="field"><label>Pasos de inversión <strong id="val-inv-steps">100</strong></label><input type="range" id="fit-inv-steps" min="20" max="250" step="10" value="100"></div>
+      </div>
+      <button class="btn btn-primary" id="btn-fit">Ejecutar</button>
+    </aside>
+
+    <div class="stack">
+      <div class="card">
+        <h2>Comparador interactivo <span id="fit-backend-lbl" style="color:var(--muted);font-size:11px;"></span></h2>
+        <div class="stats-grid">
+          <div class="stat"><span>PSNR</span><strong id="fit-psnr">—</strong></div>
+          <div class="stat"><span>SSIM</span><strong id="fit-ssim">—</strong></div>
+          <div class="stat"><span>Trazos</span><strong id="fit-k">—</strong></div>
+          <div class="stat"><span>Tiempo</span><strong id="fit-secs">—</strong></div>
+        </div>
+        <div class="compare-box" id="compare-box">
+          <img id="cmp-after" alt="">
+          <div class="compare-overlay" id="cmp-overlay"><img id="cmp-before" alt=""></div>
+          <div class="compare-line" id="cmp-line"></div>
+          <div class="compare-label l">ORIGINAL</div>
+          <div class="compare-label r">TELAR</div>
+        </div>
+        <div class="field" style="max-width:440px;margin:14px auto 0;">
+          <input type="range" id="cmp-slider" min="0" max="100" value="50">
+        </div>
+        <div style="text-align:center;margin-top:12px;">
+          <a id="fit-download" class="btn btn-ghost" style="width:auto;display:none;" download="telar_hd.png">⬇ Descargar PNG HD</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= TAB 4: CHECKPOINTS ======================= -->
+  <section id="tab-checkpoints" class="tab-panel">
+    <aside class="card">
+      <h2>Cargar checkpoint</h2>
+      <div class="field">
+        <label>Checkpoint TELAR-GLO guardado</label>
+        <select id="model-select"></select>
+      </div>
+      <button class="btn btn-primary" id="btn-load-model">Cargar checkpoint seleccionado</button>
+      <p style="font-size:12px;color:var(--muted);margin-top:12px;">
+        Aquí solo se gestionan modelos ya entrenados (<code>.pt</code>). Para entrenar con tus propias imágenes usa la pestaña <b>Entrenar (Mis imágenes)</b>.
+      </p>
+    </aside>
+    <div class="stack">
+      <div class="card">
+        <h2>Modelos disponibles</h2>
+        <div id="ckpt-list" class="gallery"></div>
+      </div>
+      <div class="card">
+        <h2>Datasets de imágenes guardados</h2>
+        <div id="ds-list" class="gallery"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pendingUploads = [];
+let fitImageData = null;
+let currentModel = null;
+let pollTimer = null;
+
+function toast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isErr ? " err" : "");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+async function api(url, method = "GET", body = null) {
+  const opts = { method, headers: {} };
+  if (body !== null) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opts);
+  const data = await r.json();
+  if (!r.ok || data.ok === false) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+
+// Tabs
+function switchTab(name) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + name));
+}
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+$("btn-go-ckpts").addEventListener("click", () => switchTab("checkpoints"));
+
+// Range labels
+const bindRange = (id, lblId, suffix = "") => {
+  const el = $(id);
+  const fn = () => { $(lblId).textContent = el.value + suffix; };
+  el.addEventListener("input", fn); fn();
+};
+bindRange("gen-n", "val-gen-n");
+bindRange("gen-size", "val-gen-size", " px");
+bindRange("gen-shrink", "val-gen-shrink");
+bindRange("fit-size", "val-fit-size", " px");
+bindRange("fit-hd", "val-fit-hd", " px");
+bindRange("fit-strokes", "val-fit-strokes");
+bindRange("fit-steps", "val-fit-steps");
+bindRange("fit-inv-steps", "val-inv-steps");
+
+function populateClassSelects(model) {
+  currentModel = model;
+  if (!model || !model.loaded) {
+    $("model-badge").textContent = "Sin modelo";
+    return;
+  }
+  const shortName = model.path.split("/").slice(-2,-1)[0];
+  $("model-badge").textContent = `${shortName} · ${model.n_train} imgs · ${model.n_strokes} trazos`;
+  const genAct = $("gen-active-model");
+  if (genAct) genAct.textContent = shortName;
+  const selects = ["gen-class", "morph-a", "morph-b", "fit-inv-class"];
+  selects.forEach((sid) => {
+    const sel = $(sid);
+    const prev = sel.value;
+    sel.innerHTML = model.class_names.map((c) => `<option value="${c}">${c}</option>`).join("");
+    if (model.class_names.includes(prev)) sel.value = prev;
+  });
+  const updCount = () => {
+    const c = $("gen-class").value;
+    $("class-count-lbl").textContent = model.class_counts && model.class_counts[c] !== undefined ? `${model.class_counts[c]} train` : "";
+  };
+  $("gen-class").onchange = updCount;
+  updCount();
+}
+
+async function refreshStatus() {
+  try {
+    const st = await api("/api/status");
+    const gpu = st.gpu;
+    $("gpu-badge").innerHTML = gpu.available
+      ? `<span class="dot"></span><span>${gpu.name} (${gpu.compute_units} CUs)</span>`
+      : `<span class="dot off"></span><span>Sin OpenCL GPU (CPU)</span>`;
+
+    const msel = $("model-select");
+    const prevM = msel.value;
+    msel.innerHTML = st.models.map((m) => {
+      const extra = m.test_psnr ? ` · test ${m.test_psnr.toFixed(1)}dB` : (m.train_psnr ? ` · train ${m.train_psnr.toFixed(1)}dB` : "");
+      return `<option value="${m.path}">${m.label} (${m.train_count || "?"} imgs${extra})</option>`;
+    }).join("");
+    if (st.model && st.model.loaded) msel.value = st.model.path;
+    else if (prevM) msel.value = prevM;
+    populateClassSelects(st.model);
+
+    const dsSel = $("tr-saved-ds");
+    const prevDs = dsSel.value;
+    dsSel.innerHTML = `<option value="">-- usar carpeta manual o subida arriba --</option>` +
+      st.datasets.map((d) => `<option value="${d.name}">${d.name} (${d.count} imgs · ${d.classes.join(", ")})</option>`).join("");
+    if (prevDs) dsSel.value = prevDs;
+
+    // Render listas en la pestaña Checkpoints
+    const activePath = st.model && st.model.loaded ? st.model.path : "";
+    $("ckpt-list").innerHTML = st.models.length
+      ? st.models.map((m) => {
+          const act = m.path === activePath;
+          const psnrTxt = m.test_psnr ? `Test ${m.test_psnr.toFixed(1)} dB` : (m.train_psnr ? `Train ${m.train_psnr.toFixed(1)} dB` : "—");
+          return `<div class="tile" style="padding:12px;${act ? "border-color:var(--accent);" : ""}">
+            <div style="font-weight:700;font-size:13px;color:${act ? "var(--accent)" : "var(--text)"};margin-bottom:4px;">${m.label}${act ? " · activo" : ""}</div>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:8px;">${m.train_count || "?"} imgs · ${m.strokes || "?"} trazos · ${psnrTxt} · ${m.size_mb} MB</div>
+            <button class="btn ${act ? "btn-ghost" : "btn-primary"}" style="padding:7px 10px;font-size:12px;" onclick="loadModelByPath('${m.path}')">${act ? "Cargado" : "Cargar"}</button>
+          </div>`;
+        }).join("")
+      : `<div class="empty" style="grid-column:1/-1;">No hay checkpoints guardados todavía.</div>`;
+
+    $("ds-list").innerHTML = st.datasets.length
+      ? st.datasets.map((d) => `<div class="tile" style="padding:12px;">
+          <div style="font-weight:700;font-size:13px;margin-bottom:4px;">${d.name}</div>
+          <div style="font-size:11px;color:var(--muted);">${d.count} imágenes · clases: ${d.classes.join(", ")}</div>
+        </div>`).join("")
+      : `<div class="empty" style="grid-column:1/-1;">Aún no has subido datasets personalizados.</div>`;
+
+    renderTrainStatus(st.train);
+    if (st.train.running && !pollTimer) startPolling();
+  } catch (e) {
+    toast("Error cargando estado: " + e.message, true);
+  }
+}
+
+async function loadModelByPath(path) {
+  try {
+    const res = await api("/api/model/load", "POST", { path });
+    populateClassSelects(res.model);
+    $("model-select").value = res.model.path;
+    toast("Checkpoint cargado: " + res.model.path);
+    await refreshStatus();
+  } catch (e) { toast(e.message, true); }
+}
+
+$("btn-load-model").addEventListener("click", () => loadModelByPath($("model-select").value));
+
+$("btn-rand-seed").addEventListener("click", () => {
+  $("gen-seed").value = Math.floor(Math.random() * 99999);
+});
+
+$("btn-generate").addEventListener("click", async () => {
+  const btn = $("btn-generate");
+  btn.disabled = true; btn.textContent = "Renderizando...";
+  try {
+    const res = await api("/api/generate", "POST", {
+      class_name: $("gen-class").value,
+      mode: $("gen-mode").value,
+      n_images: parseInt($("gen-n").value, 10),
+      render_size: parseInt($("gen-size").value, 10),
+      shrink: parseFloat($("gen-shrink").value),
+      seed: parseInt($("gen-seed").value || "42", 10),
+      n_segs: parseInt($("gen-segs").value || "24", 10),
+      show_neighbor: $("gen-neighbor").checked,
+    });
+    $("gen-timing").textContent = `${res.render_size}px · ${res.secs}s`;
+    $("gen-output").innerHTML = res.images.map((it) => {
+      const top = it.neighbor
+        ? `<div class="pair-mini"><img src="${it.image}" title="Generada"><img src="${it.neighbor}" title="Vecino train"></div>`
+        : `<img src="${it.image}">`;
+      return `<div class="tile">${top}<div class="meta"><span>${it.class_name} #${it.i + 1}${it.neighbor ? " | train" : ""}</span><a href="${it.image}" download="telar_${it.class_name}_${it.i+1}.png">PNG</a></div></div>`;
+    }).join("");
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = "Generar"; }
+});
+
+$("btn-morph").addEventListener("click", async () => {
+  const btn = $("btn-morph");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/morph", "POST", {
+      class_a: $("morph-a").value,
+      class_b: $("morph-b").value,
+      steps: parseInt($("morph-steps").value || "8", 10),
+      render_size: parseInt($("morph-size").value || "96", 10),
+      seed: Math.floor(Math.random() * 99999),
+    });
+    $("morph-card").style.display = "block";
+    $("morph-title").textContent = `${res.class_a} → ${res.class_b}`;
+    $("morph-output").innerHTML = res.frames.map((f) => `<img src="${f}">`).join("");
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+});
+
+// Drag & Drop helper (copia Array.from antes de limpiar inp.value!)
+function setupDrop(zoneId, inputId, onFiles) {
+  const z = $(zoneId), inp = $(inputId);
+  z.addEventListener("click", (e) => {
+    if (e.target === inp) return;
+    inp.click();
+  });
+  z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("drag"); });
+  z.addEventListener("dragleave", () => z.classList.remove("drag"));
+  z.addEventListener("drop", (e) => {
+    e.preventDefault();
+    z.classList.remove("drag");
+    const list = Array.from(e.dataTransfer.files || []);
+    onFiles(list);
+  });
+  inp.addEventListener("change", () => {
+    const list = Array.from(inp.files || []);
+    inp.value = "";
+    onFiles(list);
+  });
+}
+
+function isImageFile(f) {
+  return (f.type && f.type.startsWith("image/")) || /\.(png|jpe?g|webp|bmp|gif|jfif)$/i.test(f.name || "");
+}
+
+function readDataUrl(file) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+}
+
+setupDrop("train-drop", "train-file-input", async (files) => {
+  const cls = $("tr-class-name").value.trim() || "custom";
+  let added = 0;
+  for (const f of files) {
+    if (!isImageFile(f)) continue;
+    try {
+      const data = await readDataUrl(f);
+      pendingUploads.push({ name: f.name, class_name: cls, data });
+      const im = document.createElement("img");
+      im.src = data; im.title = `${cls}: ${f.name}`;
+      $("upload-preview").appendChild(im);
+      added++;
+    } catch (_) {}
+  }
+  $("upload-count").textContent = pendingUploads.length;
+  if (added > 0) toast(`Agregadas ${added} imagen(es) (total: ${pendingUploads.length})`);
+  else toast("No se detectaron imágenes válidas.", true);
+});
+
+$("btn-upload-ds").addEventListener("click", async () => {
+  if (!pendingUploads.length) return toast("Primero agrega imágenes.", true);
+  const name = $("tr-ds-name").value.trim() || "mi_dataset";
+  try {
+    const res = await api("/api/dataset/upload", "POST", { name, files: pendingUploads });
+    pendingUploads = [];
+    $("upload-preview").innerHTML = "";
+    $("upload-count").textContent = "0";
+    toast(`Guardadas ${res.saved} imágenes en ${res.name}`);
+    await refreshStatus();
+    $("tr-saved-ds").value = res.name;
+  } catch (e) { toast(e.message, true); }
+});
+
+function drawChart(history) {
+  const svg = $("tr-chart");
+  if (!history || history.length < 2) {
+    svg.innerHTML = `<text x="300" y="95" text-anchor="middle" fill="#6f7890" font-size="13">Curva PSNR aparecerá aquí durante el entrenamiento</text>`;
+    return;
+  }
+  const W = 600, H = 180, pad = 28;
+  const xs = history.map((h) => h.epoch);
+  const ys = history.map((h) => h.psnr);
+  const xMin = Math.min(...xs), xMax = Math.max(...xs);
+  const yMin = Math.floor(Math.min(...ys) - 1), yMax = Math.ceil(Math.max(...ys) + 1);
+  const px = (x) => pad + ((x - xMin) / Math.max(1, xMax - xMin)) * (W - 2 * pad);
+  const py = (y) => H - pad - ((y - yMin) / Math.max(1, yMax - yMin)) * (H - 2 * pad);
+  const pts = history.map((h) => `${px(h.epoch).toFixed(1)},${py(h.psnr).toFixed(1)}`).join(" ");
+  svg.innerHTML = `
+    <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H-pad}" stroke="#272c3f"/>
+    <line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="#272c3f"/>
+    <text x="${pad-6}" y="${pad+4}" text-anchor="end" fill="#8e96ad" font-size="10">${yMax}dB</text>
+    <text x="${pad-6}" y="${H-pad}" text-anchor="end" fill="#8e96ad" font-size="10">${yMin}dB</text>
+    <text x="${W-pad}" y="${H-8}" text-anchor="end" fill="#8e96ad" font-size="10">ep ${xMax}</text>
+    <polyline fill="none" stroke="#ffb86b" stroke-width="2.5" points="${pts}"/>
+  `;
+}
+
+function renderTrainStatus(tr) {
+  if (!tr) return;
+  $("st-epoch").textContent = `${tr.epoch || 0}/${tr.epochs || 0}`;
+  $("st-psnr").textContent = tr.psnr !== null && tr.psnr !== undefined ? `${tr.psnr} dB` : "—";
+  $("st-mse").textContent = tr.mse !== null && tr.mse !== undefined ? `${tr.mse}` : "—";
+  $("st-eta").textContent = tr.running && tr.eta_secs !== null ? `${tr.eta_secs}s` : (tr.done ? "Listo" : "—");
+  const pct = tr.epochs > 0 ? Math.min(100, (tr.epoch / tr.epochs) * 100) : 0;
+  $("tr-progress").style.width = pct.toFixed(1) + "%";
+  $("tr-state-lbl").textContent = tr.running ? "Entrenando en GPU..." : (tr.error ? "Error" : (tr.done ? "Completado" : "En espera"));
+  $("btn-start-train").disabled = !!tr.running;
+  $("btn-stop-train").disabled = !tr.running;
+  drawChart(tr.history);
+  if (tr.previews && tr.previews.length) {
+    $("tr-previews").innerHTML = tr.previews.map((p) =>
+      `<div class="tile"><div class="pair-mini"><img src="${p.target}"><img src="${p.recon}"></div><div class="meta"><span>${p.label}</span><span>${p.psnr} dB</span></div></div>`
+    ).join("");
+  }
+  if (tr.logs && tr.logs.length) {
+    const lb = $("tr-logs");
+    lb.textContent = tr.logs.join("\n");
+    lb.scrollTop = lb.scrollHeight;
+  }
+}
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try {
+      const tr = await api("/api/train/status");
+      renderTrainStatus(tr);
+      if (!tr.running) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        if (tr.done) {
+          toast(`¡Modelo listo! (${tr.psnr} dB) — cargado en Generar.`);
+          await refreshStatus();
+        } else if (tr.error) {
+          toast("Error: " + tr.error, true);
+        }
+      }
+    } catch (_) {}
+  }, 900);
+}
+
+$("btn-start-train").addEventListener("click", async () => {
+  try {
+    // Si hay imagenes pendientes en la cola, guardarlas primero automaticamente
+    if (pendingUploads.length > 0) {
+      const up = await api("/api/dataset/upload", "POST", {
+        name: $("tr-ds-name").value.trim() || "mi_dataset",
+        files: pendingUploads,
+      });
+      pendingUploads = [];
+      $("upload-preview").innerHTML = "";
+      $("upload-count").textContent = "0";
+      await refreshStatus();
+      $("tr-saved-ds").value = up.name;
+    }
+    const payload = {
+      dataset_name: $("tr-saved-ds").value,
+      folder_path: $("tr-folder").value.trim(),
+      default_class: $("tr-class-name").value.trim() || "custom",
+      model_name: $("tr-model-name").value.trim() || "mi_modelo",
+      fit_mode: $("tr-fit-mode").value,
+      size: parseInt($("tr-size").value, 10),
+      strokes: parseInt($("tr-strokes").value, 10),
+      epochs: parseInt($("tr-epochs").value, 10),
+      batch_size: parseInt($("tr-batch").value, 10),
+      anchored: $("tr-anchored").checked,
+      latent_dim: parseInt($("tr-latent").value, 10),
+      hidden: parseInt($("tr-hidden").value, 10),
+      layers: parseInt($("tr-layers").value, 10),
+      n_segs: parseInt($("tr-segs").value, 10),
+      lr_dec: parseFloat($("tr-lr-dec").value),
+      lr_z: parseFloat($("tr-lr-z").value),
+      z_noise: parseFloat($("tr-znoise").value),
+      seed: parseInt($("tr-seed").value, 10),
+      w_grad: parseFloat($("tr-wgrad").value),
+      w_ms: parseFloat($("tr-wms").value),
+    };
+    await api("/api/train/start", "POST", payload);
+    toast("Entrenamiento iniciado en GPU OpenCL...");
+    startPolling();
+  } catch (e) { toast(e.message, true); }
+});
+
+$("btn-stop-train").addEventListener("click", async () => {
+  try { await api("/api/train/stop", "POST", {}); } catch (e) { toast(e.message, true); }
+});
+
+// Tab 3: Fit 1 image
+$("fit-method").addEventListener("change", () => {
+  const isSculpt = $("fit-method").value === "sculpt";
+  $("fit-sculpt-opts").style.display = isSculpt ? "block" : "none";
+  $("fit-invert-opts").style.display = isSculpt ? "none" : "block";
+});
+
+setupDrop("fit-drop", "fit-file-input", async (files) => {
+  const f = [...files].find((x) => x.type.startsWith("image/"));
+  if (!f) return;
+  fitImageData = await readDataUrl(f);
+  $("cmp-before").src = fitImageData;
+  $("cmp-after").src = fitImageData;
+  toast("Imagen cargada: " + f.name);
+});
+
+$("cmp-slider").addEventListener("input", () => {
+  const v = $("cmp-slider").value;
+  $("cmp-overlay").style.width = v + "%";
+  $("cmp-line").style.left = v + "%";
+});
+
+$("btn-fit").addEventListener("click", async () => {
+  if (!fitImageData) return toast("Primero sube una imagen.", true);
+  const btn = $("btn-fit");
+  btn.disabled = true; btn.textContent = "Procesando...";
+  try {
+    const isSculpt = $("fit-method").value === "sculpt";
+    const res = isSculpt
+      ? await api("/api/fit", "POST", {
+          image: fitImageData,
+          size: parseInt($("fit-size").value, 10),
+          hd_size: parseInt($("fit-hd").value, 10),
+          strokes: parseInt($("fit-strokes").value, 10),
+          steps: parseInt($("fit-steps").value, 10),
+          w_grad: parseFloat($("fit-wgrad").value),
+          w_ms: parseFloat($("fit-wms").value),
+          allow_washes: $("fit-washes").checked,
+          respawn: $("fit-respawn").checked,
+          use_gpu: $("fit-gpu").checked,
+        })
+      : await api("/api/invert", "POST", {
+          image: fitImageData,
+          class_name: $("fit-inv-class").value,
+          steps: parseInt($("fit-inv-steps").value, 10),
+        });
+    $("cmp-before").src = res.target;
+    $("cmp-after").src = res.result_hd || res.result;
+    $("fit-psnr").textContent = `${res.psnr} dB`;
+    $("fit-ssim").textContent = `${res.ssim}`;
+    $("fit-k").textContent = `${res.strokes}`;
+    $("fit-secs").textContent = `${res.total_secs}s`;
+    $("fit-backend-lbl").textContent = res.backend + (res.hd_size ? ` · HD ${res.hd_size}px` : "");
+    const dl = $("fit-download");
+    dl.href = res.result_hd || res.result;
+    dl.style.display = "inline-flex";
+    toast(`Listo en ${res.total_secs}s (${res.psnr} dB)`);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; btn.textContent = "Ejecutar"; }
+});
+
+refreshStatus();
+</script>
+</body>
+</html>
