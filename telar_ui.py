@@ -303,11 +303,11 @@ class StudioState:
             cls_id = 0
             cls_name = m.class_names[0]
 
-        n_images = max(1, min(12, int(cfg.get("n_images", 4))))
-        render_size = max(32, min(512, int(cfg.get("render_size", 128))))
-        n_segs = max(8, min(32, int(cfg.get("n_segs", 24))))
+        n_images = max(1, int(cfg.get("n_images", 4)))
+        render_size = max(16, int(cfg.get("render_size", 128)))
+        n_segs = max(1, int(cfg.get("n_segs", 24)))
         mode = str(cfg.get("mode", "local_manifold"))
-        shrink = max(0.05, min(2.0, float(cfg.get("shrink", 0.72))))
+        shrink = max(0.01, float(cfg.get("shrink", 0.72)))
         seed = int(cfg.get("seed", 42))
         show_neighbor = bool(cfg.get("show_neighbor", True))
 
@@ -345,8 +345,8 @@ class StudioState:
         c2_name = cfg.get("class_b", c1_name)
         c1 = m.class_names.index(c1_name) if c1_name in m.class_names else 0
         c2 = m.class_names.index(c2_name) if c2_name in m.class_names else c1
-        steps = max(3, min(16, int(cfg.get("steps", 8))))
-        render_size = max(48, min(256, int(cfg.get("render_size", 96))))
+        steps = max(1, int(cfg.get("steps", 8)))
+        render_size = max(16, int(cfg.get("render_size", 96)))
         seed = int(cfg.get("seed", 7))
         rng = np.random.default_rng(seed)
 
@@ -386,13 +386,13 @@ class StudioState:
 
     def fit_single_image(self, cfg: dict[str, Any]) -> dict[str, Any]:
         im = _decode_data_url_image(cfg["image"])
-        size = max(32, min(256, int(cfg.get("size", 96))))
-        hd_size = max(size, min(512, int(cfg.get("hd_size", size))))
-        strokes_n = max(12, min(256, int(cfg.get("strokes", 80))))
-        steps = max(0, min(600, int(cfg.get("steps", 260))))
-        w_grad = max(0.0, min(1.0, float(cfg.get("w_grad", 0.08))))
-        w_ms = max(0.0, min(1.0, float(cfg.get("w_ms", 0.25))))
-        lr_c = max(0.002, min(0.2, float(cfg.get("lr_c", 0.04))))
+        size = max(16, int(cfg.get("size", 96)))
+        hd_size = max(size, int(cfg.get("hd_size", size)))
+        strokes_n = max(1, int(cfg.get("strokes", 80)))
+        steps = max(0, int(cfg.get("steps", 260)))
+        w_grad = max(0.0, float(cfg.get("w_grad", 0.08)))
+        w_ms = max(0.0, float(cfg.get("w_ms", 0.25)))
+        lr_c = max(1e-6, float(cfg.get("lr_c", 0.04)))
         allow_washes = bool(cfg.get("allow_washes", True))
         respawn = bool(cfg.get("respawn", True))
         use_gpu = bool(cfg.get("use_gpu", True)) and self.backend == "opencl" and gpu_available()
@@ -470,7 +470,7 @@ class StudioState:
         target = _pil_to_square_array(im, size, fit_mode=str(cfg.get("fit_mode", "crop")))
         cls_name = cfg.get("class_name", m.class_names[0])
         cls_id = m.class_names.index(cls_name) if cls_name in m.class_names else 0
-        steps = max(20, min(300, int(cfg.get("steps", 100))))
+        steps = max(1, int(cfg.get("steps", 100)))
         t0 = time.time()
         with self.gpu_lock:
             _, inv_img, p_db, ss = m.invert_image(target, cls_id, steps=steps)
@@ -584,19 +584,19 @@ class StudioState:
 
     def _run_training(self, cfg: dict[str, Any], model_name: str) -> None:
         try:
-            size = max(32, min(128, int(cfg.get("size", 64))))
-            strokes = max(32, min(256, int(cfg.get("strokes", 128))))
-            latent_dim = max(8, min(128, int(cfg.get("latent_dim", 32))))
-            hidden = max(64, min(1024, int(cfg.get("hidden", 384))))
-            n_layers = max(1, min(6, int(cfg.get("layers", 3))))
-            epochs = max(5, min(600, int(cfg.get("epochs", 120))))
-            batch_size = max(1, min(64, int(cfg.get("batch_size", 16))))
-            lr_dec = max(1e-5, min(0.05, float(cfg.get("lr_dec", 2.5e-3))))
-            lr_z = max(1e-4, min(1.0, float(cfg.get("lr_z", 0.12))))
-            z_noise = max(0.0, min(0.5, float(cfg.get("z_noise", 0.04))))
-            w_grad = max(0.0, min(1.0, float(cfg.get("w_grad", 0.06))))
-            w_ms = max(0.0, min(1.0, float(cfg.get("w_ms", 0.25))))
-            n_segs = max(8, min(24, int(cfg.get("n_segs", 14))))
+            size = max(16, int(cfg.get("size", 64)))
+            strokes = max(24, int(cfg.get("strokes", 128)))
+            latent_dim = max(1, int(cfg.get("latent_dim", 32)))
+            hidden = max(1, int(cfg.get("hidden", 384)))
+            n_layers = max(1, int(cfg.get("layers", 3)))
+            epochs = max(1, int(cfg.get("epochs", 120)))
+            batch_size = max(1, int(cfg.get("batch_size", 16)))
+            lr_dec = max(1e-6, float(cfg.get("lr_dec", 2.5e-3)))
+            lr_z = max(1e-6, float(cfg.get("lr_z", 0.12)))
+            z_noise = max(0.0, float(cfg.get("z_noise", 0.04)))
+            w_grad = max(0.0, float(cfg.get("w_grad", 0.06)))
+            w_ms = max(0.0, float(cfg.get("w_ms", 0.25)))
+            n_segs = max(1, int(cfg.get("n_segs", 14)))
             anchored = bool(cfg.get("anchored", True))
             fit_mode = str(cfg.get("fit_mode", "crop"))
             seed = int(cfg.get("seed", 7))
